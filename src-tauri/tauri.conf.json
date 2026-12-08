@@ -12,15 +12,51 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "More Time at Home",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 1024,
-        "minHeight": 700
+        "width": 980,
+        "height": 700,
+        "minWidth": 720,
+        "minHeight": 520,
+        "resizable": true,
+        "center": true,
+        "dragDropEnabled": false,
+        "backgroundColor": "#111113"
+      },
+      {
+        "label": "debug",
+        "title": "More Time at Home Debug",
+        "url": "debug.html",
+        "width": 900,
+        "height": 600,
+        "resizable": true,
+        "center": true,
+        "visible": false,
+        "backgroundColor": "#111113"
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "connect-src": "'self' ipc: http://ipc.localhost https://date.nager.at",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-inline'",
+        "connect-src": "'self' ipc: http://ipc.localhost https://date.nager.at ws://localhost:1420",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      }
     }
   },
   "bundle": {

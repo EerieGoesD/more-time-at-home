@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "What the main and Debug windows may do",
+  "windows": ["main", "debug"],
   "permissions": [
     "core:default",
-    "opener:default",
+    "core:window:allow-set-theme",
+    "opener:allow-open-url",
     "dialog:default",
     "fs:default",
     "fs:allow-write-text-file",
@@ -14,6 +15,7 @@
     "notification:allow-notify",
     "notification:allow-request-permission",
     "notification:allow-is-permission-granted",
+    "window-state:default",
     "shell:allow-open"
   ]
 }

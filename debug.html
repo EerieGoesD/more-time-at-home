@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>More Time at Home Debug</title>
+    <script src="/theme.js"></script>
+  </head>
+
+  <body class="debug-page">
+    <div class="debug-shell">
+      <div class="debug-bar">
+        <span class="debug-name">More Time at Home Debug</span>
+        <span class="debug-spacer"></span>
+        <button class="btn debug-btn" id="btnDetail" type="button" aria-pressed="false"><span class="lbl">Detailed</span></button>
+        <button class="btn debug-btn" id="btnCopy" type="button"><span class="lbl">Copy</span></button>
+        <button class="btn debug-btn" id="btnExport" type="button"><span class="lbl">Export</span></button>
+        <button class="btn debug-btn btn-danger" id="btnClear" type="button"><span class="lbl">Clear All</span></button>
+      </div>
+      <pre class="debug-report" id="report">Reading...</pre>
+    </div>
+
+    <div class="overlay dialog-overlay" id="clearAsk" hidden>
+      <div class="sheet dialog" role="alertdialog" aria-modal="true" aria-labelledby="clearTitle">
+        <div class="sheet-title" id="clearTitle"></div>
+        <div class="sheet-text">The lines from this run and the previous one cannot be brought back. New lines still come in while Debug is on.</div>
+        <div class="sheet-actions">
+          <span class="spacer"></span>
+          <button class="btn" id="clearCancel" type="button">Cancel</button>
+          <button class="btn btn-danger" id="clearGo" type="button">Clear Log</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/debug.ts"></script>
+  </body>
+</html>
