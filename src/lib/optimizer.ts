@@ -278,11 +278,11 @@ export function optimizeLeaves(
 
     const maxLen = Math.min(paidLeavesAmount, 20);
     for (let leaveLen = 1; leaveLen <= maxLen; leaveLen++) {
-      if (constraints.minDaysOff10 && leaveLen < 10) continue;
-      if (constraints.minDaysOff5 && leaveLen < 5) continue;
-
       const opp = evaluateOpportunity(opportunityStart, leaveLen, ctx);
       if (!opp) continue;
+      // Days off in a row counts every day of the break: leave, weekends, holidays.
+      if (constraints.minDaysOff10 && opp.totalDaysOff < 10) continue;
+      if (constraints.minDaysOff5 && opp.totalDaysOff < 5) continue;
       if (opp.requiredLeaves > paidLeavesAmount) continue;
       if (constraints.maxDaysOff10 && opp.totalDaysOff > 10) continue;
       if (constraints.maxDaysOff5 && opp.totalDaysOff > 5) continue;
