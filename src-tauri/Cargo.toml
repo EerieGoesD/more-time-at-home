@@ -1,6 +1,6 @@
 [package]
 name = "more-time-at-home"
-version = "1.0.12"
+version = "1.0.13"
 description = "Plan your paid leave around weekends and public holidays."
 authors = ["EERIE"]
 edition = "2021"
