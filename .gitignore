@@ -3,6 +3,17 @@ msix/build/
 msix/*.exe
 src-tauri/target/
 
+# Generated schemas are rebuilt from the config. The Android project is kept:
+# MainActivity, the manifest and the release rules are edited by hand.
+src-tauri/gen/*
+!src-tauri/gen/android/
+
+# The Play upload key and its password file never go into git.
+keystore.properties
+key.properties
+*.jks
+*.keystore
+
 # Logs
 logs
 *.log

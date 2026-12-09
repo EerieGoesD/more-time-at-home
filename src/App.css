@@ -159,7 +159,7 @@ select {
   min-width: 0;
   transition: background-color 0.15s;
 }
-select:hover { background-color: var(--fill-hover); }
+@media (hover: hover) { select:hover { background-color: var(--fill-hover); } }
 select option { background: var(--group); color: var(--label); }
 
 /* ── Shell ── */
@@ -224,8 +224,8 @@ select option { background: var(--group); color: var(--label); }
 .board-meta:empty { display: none; }
 .tb-view { grid-area: view; align-self: end; display: flex; align-items: center; gap: 8px; }
 .header select { width: 152px; height: var(--bar); border-radius: calc(var(--bar) / 2); }
-.header select.glass:hover { background-color: var(--glass); filter: brightness(1.08); }
-:root[data-theme="light"] .header select.glass:hover { filter: brightness(0.98); }
+@media (hover: hover) { .header select.glass:hover { background-color: var(--glass); filter: brightness(1.08); } }
+@media (hover: hover) { :root[data-theme="light"] .header select.glass:hover { filter: brightness(0.98); } }
 .header-actions { grid-area: actions; align-self: end; display: flex; align-items: center; gap: 8px; }
 .tool-group { display: flex; align-items: center; height: var(--bar); border-radius: calc(var(--bar) / 2); }
 /* A narrow window: the title keeps the top row, Year and Country go under it,
@@ -251,7 +251,7 @@ select option { background: var(--group); color: var(--label); }
   cursor: pointer;
   transition: background-color 0.15s, transform 0.2s var(--ease);
 }
-.round-btn:hover { background: var(--fill); }
+@media (hover: hover) { .round-btn:hover { background: var(--fill); } }
 .round-btn:active { transform: scale(0.92); }
 .round-btn svg { display: block; }
 .round-btn.swap svg { animation: icon-swap 0.42s var(--spring); }
@@ -272,13 +272,13 @@ select option { background: var(--group); color: var(--label); }
 }
 .error-strip span { flex: 1; min-width: 0; }
 .error-strip .btn { height: 32px; padding: 0 14px; font-size: 13px; background: rgba(var(--danger-rgb), 0.16); color: var(--danger); }
-.error-strip .btn:hover { background: rgba(var(--danger-rgb), 0.24); }
+@media (hover: hover) { .error-strip .btn:hover { background: rgba(var(--danger-rgb), 0.24); } }
 .error-close {
   width: 32px; height: 32px; flex: 0 0 auto;
   display: flex; align-items: center; justify-content: center;
   border: none; border-radius: 16px; background: transparent; color: var(--danger); cursor: pointer;
 }
-.error-close:hover { background: rgba(var(--danger-rgb), 0.14); }
+@media (hover: hover) { .error-close:hover { background: rgba(var(--danger-rgb), 0.14); } }
 @keyframes grow-in { from { opacity: 0; transform: translateY(-8px); } }
 
 /* ── Buttons ── */
@@ -298,12 +298,12 @@ select option { background: var(--group); color: var(--label); }
   cursor: pointer;
   transition: background-color 0.15s, color 0.15s, transform 0.2s var(--ease), opacity 0.3s ease;
 }
-.btn:hover { background: var(--fill-hover); }
+@media (hover: hover) { .btn:hover { background: var(--fill-hover); } }
 .btn:active { transform: scale(0.97); }
 .btn-accent { background: var(--accent); color: #fff; }
-.btn-accent:hover { background: var(--accent-hover); }
+@media (hover: hover) { .btn-accent:hover { background: var(--accent-hover); } }
 .btn-tint { background: var(--tint-bg); color: var(--accent-text); }
-.btn-tint:hover { background: var(--tint-bg-hover); }
+@media (hover: hover) { .btn-tint:hover { background: var(--tint-bg-hover); } }
 .btn-danger { color: var(--danger); }
 .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
 .btn .lbl { display: inline-block; }
@@ -407,7 +407,7 @@ select option { background: var(--group); color: var(--label); }
   cursor: pointer;
   transition: background-color 0.25s ease, color 0.25s ease, transform 0.2s var(--ease);
 }
-.day:hover { background: var(--fill); }
+@media (hover: hover) { .day:hover { background: var(--fill); } }
 .day:active { transform: scale(0.92); }
 .day.empty { visibility: hidden; cursor: default; }
 .day.weekend { background: var(--day-weekend); color: var(--label-2); }
@@ -428,7 +428,7 @@ select option { background: var(--group); color: var(--label); }
 .day.bridge { outline: 1.5px dashed var(--accent-text); outline-offset: -1.5px; }
 .day.leave { background: var(--day-leave); color: var(--day-leave-text); font-weight: 700; }
 .day.leave.half { background: var(--tint-bg); color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--day-leave); }
-.day.leave:hover { filter: brightness(1.1); }
+@media (hover: hover) { .day.leave:hover { filter: brightness(1.1); } }
 .day.just { animation: ctl-pop 0.36s var(--spring); }
 @keyframes ctl-pop { from { opacity: 0; transform: scale(0.5); } 50% { opacity: 1; } }
 .day.today { box-shadow: inset 0 0 0 1.5px var(--label-2); }
@@ -505,8 +505,8 @@ select option { background: var(--group); color: var(--label); }
   transition: filter 0.15s, transform 0.2s var(--ease);
 }
 .sheet-close svg { display: block; }
-.sheet-close:hover { filter: brightness(1.18); }
-:root[data-theme="light"] .sheet-close:hover { filter: brightness(0.95); }
+@media (hover: hover) { .sheet-close:hover { filter: brightness(1.18); } }
+@media (hover: hover) { :root[data-theme="light"] .sheet-close:hover { filter: brightness(0.95); } }
 .sheet-close:active { transform: scale(0.9); }
 .sheet-text { font-size: 15px; line-height: 1.5; color: var(--label-2); user-select: text; }
 .sheet-text h3 { font-size: 15px; font-weight: 600; color: var(--label); margin: 14px 0 4px; }
@@ -553,7 +553,7 @@ select option { background: var(--group); color: var(--label); }
   background: var(--sep);
 }
 label.row, button.row { cursor: pointer; transition: background-color 0.15s; }
-label.row:hover, button.row:hover { background: var(--fill); }
+@media (hover: hover) { label.row:hover, button.row:hover { background: var(--fill); } }
 .row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .row-label { font-size: 15px; }
 .row-desc { font-size: 13px; color: var(--label-2); line-height: 1.4; }
@@ -571,9 +571,9 @@ label.row:hover, button.row:hover { background: var(--fill); }
 .arrow-out { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17L17 7M9 7h8v8'/%3E%3C/svg%3E"); }
 .row-chev { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E"); }
 .row .accent-link { color: var(--accent-text); font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
-.row .accent-link:hover { text-decoration: underline; }
+@media (hover: hover) { .row .accent-link:hover { text-decoration: underline; } }
 .swatch { width: 28px; height: 28px; flex: 0 0 auto; font-size: 11px; cursor: default; }
-.swatch:hover { background: inherit; }
+@media (hover: hover) { .swatch:hover { background: inherit; } }
 .debug-group-in { animation: grow-in 0.42s cubic-bezier(0.32, 0.72, 0, 1); }
 
 /* Switch */
@@ -669,7 +669,7 @@ label.row:hover, button.row:hover { background: var(--fill); }
   cursor: pointer;
 }
 :root[data-theme="dark"] .snack button { color: var(--accent); }
-.snack button:hover { background: rgba(var(--accent-rgb), 0.16); }
+@media (hover: hover) { .snack button:hover { background: rgba(var(--accent-rgb), 0.16); } }
 
 /* ── Footer: usage left, links right ── */
 .footer {
@@ -686,11 +686,11 @@ label.row:hover, button.row:hover { background: var(--fill); }
 .brand-sub { min-width: 0; font-size: 12px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .footer-links { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 16px; min-width: 0; margin-left: auto; }
 .flink { font-size: 12px; text-decoration: none; cursor: pointer; white-space: nowrap; color: var(--label-2); transition: color 0.15s; }
-.flink:hover { color: var(--accent-text); }
+@media (hover: hover) { .flink:hover { color: var(--accent-text); } }
 .flink.flink-eerie { color: var(--accent-text); font-weight: 600; }
-.flink.flink-eerie:hover { color: var(--label); }
+@media (hover: hover) { .flink.flink-eerie:hover { color: var(--label); } }
 .flink.flink-coffee { color: var(--coffee); }
-.flink.flink-coffee:hover { color: var(--accent-text); }
+@media (hover: hover) { .flink.flink-coffee:hover { color: var(--accent-text); } }
 
 /* ── The Debug window ── */
 .debug-page { overflow: hidden; }
@@ -712,6 +712,203 @@ label.row:hover, button.row:hover { background: var(--fill); }
   white-space: pre;
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* ── Purchase pages and the Settings purchase card (Google Play build;
+   app_related/android/android_user-experience.txt, THE PURCHASE SCREENS) ── */
+.buy-page {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(120% 55% at 50% 0%, rgba(var(--accent-rgb), 0.14), transparent 70%), var(--bg);
+  animation: fade-in 0.2s ease;
+}
+.buy-page-top { flex-shrink: 0; display: flex; align-items: center; height: 20px; padding: 0 4px; }
+.buy-page-top.with-close { height: 48px; }
+.buy-page-close {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 24px;
+  background: none;
+  color: var(--label-2);
+  cursor: pointer;
+}
+.buy-page-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.buy-page-col { width: 100%; max-width: 440px; margin: 0 auto; padding: 0 20px; display: flex; flex-direction: column; }
+.buy-page-scroll .buy-page-col { gap: 12px; padding-bottom: 12px; }
+.buy-page-icon {
+  align-self: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 26px;
+  box-shadow: 0 10px 28px rgba(var(--accent-rgb), 0.3);
+}
+.buy-page-title { margin: 4px 0 0; font-size: 26px; font-weight: 700; line-height: 1.2; text-align: center; text-wrap: balance; color: var(--label); }
+.buy-page-line { margin: -6px 0 0; font-size: 15px; line-height: 1.45; text-align: center; text-wrap: balance; color: var(--label-2); }
+.buy-page-benefits { list-style: none; margin: 0; padding: 0; border-radius: 16px; background: var(--surface); overflow: hidden; }
+.buy-page-benefits li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 14.5px; color: var(--label); white-space: nowrap; }
+.buy-page-benefits li + li { border-top: 0.5px solid var(--sep); }
+.buy-page-tick {
+  flex: 0 0 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--tint-bg);
+  color: var(--accent-text);
+}
+.buy-page-steps { list-style: none; margin: 2px 0 0; padding: 0; }
+.buy-page-steps li { position: relative; padding: 0 0 10px 30px; }
+.buy-page-steps li:last-child { padding-bottom: 0; }
+.buy-page-steps li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 4px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.buy-page-steps li:first-child::before { background: var(--accent); }
+.buy-page-steps li::after { content: ""; position: absolute; left: 9px; top: 20px; bottom: 2px; width: 2px; background: var(--sep); }
+.buy-page-steps li:last-child::after { display: none; }
+.buy-page-steps strong { display: block; font-size: 15px; font-weight: 600; color: var(--label); }
+.buy-page-steps span { display: block; font-size: 14px; line-height: 1.4; color: var(--label-2); }
+.buy-plan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgba(var(--accent-rgb), 0.14);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.buy-plan-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left; }
+.buy-plan-name { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent-text); }
+.buy-plan-note { font-size: 14px; color: var(--label); }
+.buy-plan-price { font-size: 26px; font-weight: 700; color: var(--label); white-space: nowrap; }
+.buy-page-bottom { flex-shrink: 0; padding: 6px 0 8px; }
+.buy-page-msg { margin: 0 0 8px; min-height: 20px; font-size: 13px; line-height: 1.5; text-align: center; color: var(--danger); }
+.buy-page-msg.note { color: var(--label-2); }
+.buy-page-main {
+  width: 100%;
+  height: 52px;
+  border: none;
+  border-radius: 26px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 8px 22px rgba(var(--accent-rgb), 0.32);
+  cursor: pointer;
+}
+.buy-page-main:disabled { opacity: 0.6; cursor: default; }
+.buy-page-small { margin: 8px 0 0; font-size: 12.5px; text-align: center; color: var(--label-2); }
+.buy-page-restore { height: 48px; border: none; background: none; color: var(--label-2); font-size: 14px; font-weight: 600; cursor: pointer; }
+
+.settings-buy {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(var(--accent-rgb), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.45);
+}
+.settings-buy-top { display: flex; align-items: center; gap: 12px; }
+.settings-buy-mark { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 12px; }
+.settings-buy-title { font-size: 16px; font-weight: 600; color: var(--label); }
+.settings-buy-text { font-size: 13px; color: var(--label-2); margin-top: 2px; }
+.settings-buy-btn {
+  height: 48px;
+  border: none;
+  border-radius: 24px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.coffee-row .row-label { color: var(--coffee); font-weight: 600; }
+.coffee-row .arrow-out { background: var(--coffee); }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+
+/* ── Android: everything a finger presses is 48 tall at least
+   (android_user-experience.txt, TAP AREAS). Screen only, so Print keeps the
+   paper layout below. ── */
+@media screen {
+  /* A scrollbar takes no room on a phone. */
+  .android ::-webkit-scrollbar { width: 0; height: 0; }
+  .android .content { scrollbar-gutter: auto; padding-bottom: 24px; }
+  .android { --bar: 48px; }
+  .android .header select, .android .row select { height: 48px; border-radius: 24px; font-size: 16px; }
+  .android .text-in, .android .row .text-in.num { height: 48px; border-radius: 24px; font-size: 16px; }
+  .android .row:has(select), .android .row:has(.text-in) { padding-top: 2px; padding-bottom: 2px; }
+  .android .opt-btn, .android .go-btn, .android .sum-act, .android .sheet-actions .btn { height: 48px; border-radius: 24px; }
+  /* Calendar days touch, 48 each way, with no gap to miss; the colour is
+     drawn 2px inside, so marked days still stand apart. */
+  .android .calendar-grid { grid-template-columns: repeat(auto-fill, minmax(min(336px, 100%), 1fr)); }
+  .android .month { padding: 12px 0 8px; }
+  .android .month-name { margin: 0 14px 8px; }
+  .android .dow-row, .android .day-grid { gap: 0; }
+  .android .day-grid .day {
+    height: 48px;
+    border: 2px solid transparent;
+    border-radius: 14px;
+    background-clip: padding-box;
+    font-size: 14px;
+  }
+  .android .day-grid .day.bridge { outline-offset: -3.5px; }
+  /* The error strip's two buttons: drawn 40, reaching 48, each away from the
+     other so the gap between them belongs to neither. */
+  .android .error-strip .btn, .android .error-close { position: relative; overflow: visible; height: 40px; }
+  .android .error-close { width: 40px; border-radius: 20px; }
+  .android .error-strip .btn::after, .android .error-close::after { content: ""; position: absolute; top: -4px; bottom: -4px; }
+  .android .error-strip .btn::after { left: -4px; right: -6px; }
+  .android .error-close::after { left: -6px; right: -8px; }
+  /* The footer: the usage line and "Made by EERIE", nothing else. */
+  .android .footer { height: 48px; padding: 0 14px; }
+  .android .flink { display: inline-flex; align-items: center; height: 48px; padding: 0 8px; margin-right: -8px; }
+}
+
+/* ── Android phones (under 700 wide; a tablet or a Chromebook keeps the
+   desktop layout). Kept last among the screen rules so these win. ── */
+@media screen and (max-width: 699px) {
+  .android { --gutter: 12px; }
+  .android .header { padding-top: 12px; }
+  .android .board-name { font-size: 24px; }
+  .android .board-meta { white-space: normal; }
+  /* The two numbers side by side, the two buttons under them, half each. */
+  .android .planner { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 10px; }
+  .android .planner .text-in.num, .android .planner .text-in.date { width: 100%; }
+  .android .opt-btn, .android .go-btn { width: 100%; }
+  .android .sum-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "sub" "act"; row-gap: 4px; padding: 14px; }
+  .android .sum-act { width: 100%; margin-top: 10px; }
+  .android .legend { padding: 10px 14px 12px; }
+  /* Sheets rise from the bottom, edge to edge. */
+  .android .overlay:not(.dialog-overlay) { align-items: flex-end; padding: 10px 0 0; }
+  .android .overlay:not(.dialog-overlay) .sheet {
+    --pad: 16px;
+    max-width: none;
+    border-radius: 28px 28px 0 0;
+    animation: sheet-up 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .android .overlay.closing:not(.dialog-overlay) .sheet { animation: sheet-down 0.2s ease-in forwards; }
+  .android .dialog-overlay { padding: 16px; }
+  .android .sheet-actions .btn { flex: 1 1 0; width: auto; }
+  .android .sheet-actions .spacer { display: none; }
 }
 
 /* ── Accessibility settings ── */
@@ -748,4 +945,18 @@ label.row:hover, button.row:hover { background: var(--fill); }
   .month { animation: none; border: 1px solid #ddd; break-inside: avoid; }
   .calendar-grid { grid-template-columns: repeat(4, 1fr); }
   body { overflow: visible; }
+}
+
+/* Android: the snack's button is a full 48 tap area. */
+@media screen {
+  .android .snack { padding-top: 0; padding-bottom: 0; }
+  .android .snack button { height: 48px; border-radius: 24px; white-space: nowrap; }
+}
+
+/* Android: no coloured square on a tapped item; the press shows as the item's own pressed look. */
+@media screen {
+  .android, .android * { -webkit-tap-highlight-color: transparent; }
+  .android label.row:active, .android button.row:active { background: var(--fill); }
+  .android .snack button:active { background: rgba(var(--accent-rgb), 0.16); }
+  .android .buy-page-restore:active, .android .buy-page-close:active { opacity: 0.6; }
 }

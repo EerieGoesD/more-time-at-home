@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { onBackButtonPress } from "@tauri-apps/api/app";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeTextFile, readTextFile } from "@tauri-apps/plugin-fs";
 import {
@@ -28,9 +29,13 @@ import { makeEmptyConstraints, planToFile, fileToPlan, isWeekend } from "./lib/s
 import { optimizeLeaves, isBridgeDay } from "./lib/optimizer";
 import { generateIcs, groupConsecutiveDates } from "./lib/ics";
 import { dlog } from "./lib/debug";
+import appIcon from "../src-tauri/icons/128x128@2x.png";
 
 const SETTINGS_KEY = "more-time-at-home.settings";
 const THEME_KEY = "moretimeathome.theme";
+// Android only: the plan as it stands, so it is still there after the phone
+// closes the app in the background.
+const PLAN_KEY = "more-time-at-home.plan";
 
 const LINKS = {
   eerie: "https://eeriegoesd.com",
@@ -43,6 +48,75 @@ const LINKS = {
 
 const IS_APPLE =
   document.documentElement.classList.contains("mac") || document.documentElement.classList.contains("ios");
+const IS_ANDROID = document.documentElement.classList.contains("android");
+// What a press is called: a finger taps, a mouse clicks.
+const TAP = IS_ANDROID ? "tap" : "click";
+const PRESS = IS_ANDROID ? "Tap" : "Press";
+const NO_NOTIFICATIONS = IS_ANDROID
+  ? "Notifications are off for More Time at Home. Turn them on in your phone's settings, then try again."
+  : "Windows did not allow notifications for this app. Turn them on in Windows Settings, then try again.";
+
+// ── The Google Play free trial and purchase (Android only) ──
+// MUST match TRIAL_MS in src-tauri/src/licensing.rs.
+const TRIAL_DAYS = 15;
+const DAY_MS = 86400000;
+const STORE_NAME = "Google Play";
+// The same string is defined in licensing.rs; keep the two identical.
+const STORE_UNREACHABLE = `Can't connect to ${STORE_NAME}. Check your internet connection and try again.`;
+const CANCEL_NOTE = "Purchase canceled.";
+const PENDING_NOTE = `Your purchase is waiting for ${STORE_NAME}.`;
+const WHAT_STOPS = "planning your leave";
+const BENEFITS = [
+  "Leave placed around public holidays",
+  "Public holidays for 26 countries",
+  "Half days and custom holidays",
+  "Calendar export with alerts",
+];
+
+interface StoreStatus {
+  owned: boolean;
+  pending: boolean;
+  trialStartMs: number;
+  nowMs: number;
+  storeReady: boolean;
+  setup: boolean;
+}
+
+interface Lic {
+  // This build sells through Google Play.
+  store: boolean;
+  // The first answer is in, so the start screen never flashes for someone
+  // who has bought.
+  known: boolean;
+  // Play and the trial server both answered just now.
+  ready: boolean;
+  // Test builds only: Play does not know the product yet.
+  setup: boolean;
+  owned: boolean;
+  pending: boolean;
+  trialStartMs: number;
+  // How far the trial server's clock is ahead of the phone's.
+  clockAhead: number;
+  price: string;
+  // A development build showing one of the purchase screens on request.
+  preview: boolean;
+}
+
+const LIC0: Lic = {
+  store: IS_ANDROID && isTauri(), known: false, ready: false, setup: false, owned: false, pending: false,
+  trialStartMs: 0, clockAhead: 0, price: "", preview: false,
+};
+
+type BuyKind = "start" | "offer" | "paywall";
+
+const isUserCancel = (e: unknown) => /cancel/i.test(String(e ?? ""));
+function errText(e: unknown): string {
+  return typeof e === "string" ? e : (e as Error)?.message ?? String(e);
+}
+const trialEnded = (e: unknown) => /free trial has ended/i.test(errText(e));
+function friendlyStoreError(e: unknown): string {
+  return trialEnded(e) ? errText(e) : STORE_UNREACHABLE;
+}
 
 interface AppSettings {
   remindersEnabled: boolean;
@@ -57,7 +131,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   daysBefore: 7,
   notifiedStarts: [],
   lastIcsExportPath: null,
-  showUsage: true,
+  // On a phone the usage line starts off; Settings turns it on.
+  showUsage: !IS_ANDROID,
 };
 
 function loadSettings(): AppSettings {
@@ -72,6 +147,15 @@ function saveSettings(s: AppSettings) {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* ignore */ }
 }
 
+// Android: a notification with no long text opens out to an empty box, and
+// without a named icon the status bar shows a generic "i". The icon is
+// res/drawable/ic_notification.xml.
+function sendReminder(body: string) {
+  sendNotification(IS_ANDROID
+    ? { title: "More Time at Home", body, largeBody: body, icon: "ic_notification" }
+    : { title: "More Time at Home", body });
+}
+
 function openUrl(url: string) {
   if (isTauri()) invoke("open_url", { url }).catch(e => dlog("ERROR", "links", `open ${url}: ${e}`));
   else window.open(url, "_blank", "noopener");
@@ -79,7 +163,23 @@ function openUrl(url: string) {
 
 const INITIAL_YEAR = new Date().getFullYear();
 
+// Android: the plan kept from the last time the app was open.
+function readSavedPlan(): PlanState | null {
+  if (!IS_ANDROID) return null;
+  try {
+    const raw = localStorage.getItem(PLAN_KEY);
+    if (!raw) return null;
+    const file = JSON.parse(raw) as PlanFile;
+    if (typeof file?.year !== "number" || !file.countryCode || !file.calculateFrom) return null;
+    return fileToPlan(file);
+  } catch {
+    return null;
+  }
+}
+const SAVED_PLAN = readSavedPlan();
+
 function initialState(): PlanState {
+  if (SAVED_PLAN) return SAVED_PLAN;
   return {
     year: INITIAL_YEAR,
     countryCode: "US",
@@ -98,7 +198,9 @@ function initialState(): PlanState {
 const YEARS = (() => {
   const arr: number[] = [];
   for (let y = INITIAL_YEAR - 2; y <= INITIAL_YEAR + 5; y++) arr.push(y);
-  return arr;
+  // A plan kept from a year outside that range keeps its year in the list.
+  if (SAVED_PLAN && !arr.includes(SAVED_PLAN.year)) arr.push(SAVED_PLAN.year);
+  return arr.sort((a, b) => a - b);
 })();
 
 function countryName(code: string): string {
@@ -229,6 +331,11 @@ const I = {
       <path d="M5 12.6l4.4 4.4L19 7.4" />
     </svg>
   ),
+  tickSmall: (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12.6l4.4 4.4L19 7.4" />
+    </svg>
+  ),
 };
 
 type SheetName = "settings" | "options" | "actions" | "howto" | "day";
@@ -259,15 +366,194 @@ export default function App() {
   const [sheetClosing, setSheetClosing] = useState(false);
   const [dayOpen, setDayOpen] = useState<IsoDate | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  // True from the tap on Clear the Calendar until its question is up, so Back
+  // stays the app's own while the sheet hands over to the question.
+  const [clearPending, setClearPending] = useState(false);
   const [clearClosing, setClearClosing] = useState(false);
 
   const [appVersion, setAppVersion] = useState("");
   const [usage, setUsage] = useState<{ cpu: string; ram: string; cache: string }>({ cpu: "", ram: "", cache: "" });
   const [debugOn, setDebugOn] = useState(false);
 
+  // ── Google Play: the free trial and the purchase (Android only) ──
+  const [lic, setLicState] = useState<Lic>(LIC0);
+  const licRef = useRef(lic);
+  const setLic = (patch: Partial<Lic>) => {
+    const next = { ...licRef.current, ...patch };
+    licRef.current = next;
+    setLicState(next);
+  };
+  const [offerOpen, setOfferOpen] = useState(false);
+  // The buy page opens by itself once per launch, never twice.
+  const offerShown = useRef(false);
+  const [buyMsg, setBuyMsg] = useState<{ text: string; note: boolean }>({ text: "", note: true });
+  const [buyBusy, setBuyBusy] = useState(false);
+  // Judged again every minute, so the paywall shows the moment the trial ends.
+  const [, setMinute] = useState(0);
+
+  const applyStatus = (s: StoreStatus | null) => {
+    // Offline, Rust judges from the answers it kept, so those count too.
+    setLic({
+      clockAhead: Math.max(0, Number(s?.nowMs || 0) - Date.now()),
+      known: true,
+      ready: !!s?.storeReady,
+      setup: !!s?.setup,
+      owned: !!s?.owned,
+      pending: !!s?.pending,
+      trialStartMs: Number(s?.trialStartMs) || 0,
+    });
+  };
+  const refreshStore = async () => {
+    try { applyStatus(await invoke<StoreStatus>("iap_status")); } catch { /* the last answer stands */ }
+    try { setLic({ price: (await invoke<string>("iap_price")) || "" }); } catch { /* no price: the pages say "Buy" */ }
+  };
+
+  useEffect(() => {
+    if (!LIC0.store) return;
+    const timers: number[] = [];
+    void (async () => {
+      let dev = false;
+      try { dev = (await invoke<boolean>("dev_build")) === true; } catch { /* a store build */ }
+      if (dev) {
+        // tauri dev only: localStorage "moretimeathome_dev_license" set to
+        // start, trial, expired, owned or setup (":noprice" for no price)
+        // shows that screen without Google Play.
+        let mode: string | null = null;
+        try { mode = localStorage.getItem("moretimeathome_dev_license"); } catch { /* ignore */ }
+        if (mode) {
+          const [kind, flag] = mode.split(":");
+          setLic({
+            preview: true,
+            known: true,
+            ready: kind !== "setup",
+            setup: kind === "setup",
+            price: flag === "noprice" ? "" : "$2.99",
+            owned: kind === "owned",
+            trialStartMs: kind === "trial" ? Date.now() - 2 * DAY_MS : kind === "expired" ? Date.now() - (TRIAL_DAYS + 1) * DAY_MS : 0,
+          });
+          return;
+        }
+      }
+      await refreshStore();
+      // Until Play has answered, ask again at 2 and 6 seconds.
+      for (const wait of [2000, 6000]) {
+        timers.push(window.setTimeout(() => {
+          if (!licRef.current.ready && !licRef.current.setup) void refreshStore();
+        }, wait));
+      }
+    })();
+    // Back at the front: ask again, which also frees a Buy button left
+    // waiting by a purchase that is still pending.
+    const onVisible = () => {
+      if (document.hidden || licRef.current.preview) return;
+      setBuyBusy(false);
+      void refreshStore();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const minute = window.setInterval(() => setMinute(m => m + 1), 60000);
+    return () => {
+      timers.forEach(t => clearTimeout(t));
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(minute);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const trialLeftMs = lic.trialStartMs + TRIAL_DAYS * DAY_MS - (Date.now() + lic.clockAhead);
+  const unbought = lic.store && lic.known && !lic.owned;
+  // The start screen and the paywall cannot be closed, and win over the offer.
+  const forced: BuyKind | null = unbought && !lic.setup
+    ? (lic.trialStartMs === 0 ? "start" : trialLeftMs <= 0 ? "paywall" : null)
+    : null;
+  const buyScreen: BuyKind | null = !unbought ? null : forced ?? (offerOpen ? "offer" : null);
+  const daysLeft = lic.trialStartMs > 0 && !lic.setup && trialLeftMs > 0 ? Math.max(1, Math.ceil(trialLeftMs / DAY_MS)) : 0;
+
+  useEffect(() => {
+    if (unbought && !forced && !offerShown.current) {
+      offerShown.current = true;
+      setBuyMsg({ text: "", note: true });
+      setOfferOpen(true);
+    }
+  }, [unbought, forced]);
+
+  // True when the plan may be worked on now. Planning asks first, so an ended
+  // trial shows the purchase page instead.
+  const canUse = () => {
+    const l = licRef.current;
+    if (!l.store || !l.known || l.owned || l.setup) return true;
+    return l.trialStartMs > 0 && l.trialStartMs + TRIAL_DAYS * DAY_MS - (Date.now() + l.clockAhead) > 0;
+  };
+
+  const startTrial = async () => {
+    setBuyBusy(true);
+    setBuyMsg({ text: "", note: true });
+    // The buy page does not open by itself again in this launch.
+    offerShown.current = true;
+    try {
+      if (licRef.current.preview) setLic({ trialStartMs: Date.now() });
+      else {
+        await invoke("iap_start_trial");
+        await refreshStore();
+      }
+    } catch (e) {
+      setBuyMsg({ text: friendlyStoreError(e), note: false });
+    } finally {
+      setBuyBusy(false);
+    }
+  };
+
+  // fromPage: the words go on the purchase page's own line; from Settings
+  // they go in the note at the bottom, over everything.
+  const buyUnlock = async (fromPage: boolean) => {
+    const say = (text: string, note: boolean) => (fromPage ? setBuyMsg({ text, note }) : showSnack(text));
+    setBuyBusy(true);
+    if (fromPage) setBuyMsg({ text: "", note: true });
+    try {
+      if (licRef.current.preview) setLic({ owned: true });
+      else {
+        await invoke("iap_buy");
+        await refreshStore();
+      }
+    } catch (e) {
+      if (isUserCancel(e)) say(CANCEL_NOTE, true);
+      else say(friendlyStoreError(e), false);
+    } finally {
+      setBuyBusy(false);
+    }
+  };
+
+  const restoreUnlock = async (fromPage: boolean) => {
+    const say = (text: string, note: boolean) =>
+      (fromPage && !licRef.current.owned ? setBuyMsg({ text, note }) : showSnack(text));
+    try {
+      if (!licRef.current.preview) {
+        await invoke("iap_restore");
+        const s = await invoke<StoreStatus>("iap_status");
+        if (!s || !s.storeReady) {
+          say(STORE_UNREACHABLE, false);
+          return;
+        }
+        applyStatus(s);
+      }
+      say(licRef.current.owned ? "Purchase restored." : "No purchase found for this Google account.", true);
+    } catch (e) {
+      if (isUserCancel(e)) say(CANCEL_NOTE, true);
+      else say(friendlyStoreError(e), false);
+    }
+  };
+
+  // Android: the plan is kept as it changes.
+  useEffect(() => {
+    if (!IS_ANDROID) return;
+    try { localStorage.setItem(PLAN_KEY, JSON.stringify(planToFile(state))); } catch { /* ignore */ }
+  }, [state]);
+
   // ── Start-up ──
   useEffect(() => {
-    void loadHolidaysFor(state.year, state.countryCode);
+    // A plan kept from last time already holds its holidays and its leave.
+    if (!SAVED_PLAN || SAVED_PLAN.nationalHolidays.size === 0) {
+      void loadHolidaysFor(state.year, state.countryCode, !!SAVED_PLAN);
+    }
     if (isTauri()) {
       invoke<string>("app_version").then(setAppVersion).catch(() => {});
       invoke<boolean>("debug_on").then(setDebugOn).catch(() => {});
@@ -299,6 +585,24 @@ export default function App() {
     }, 10000);
     return () => clearInterval(id);
   }, [debugOn]);
+
+  // Android: Back closes what is open, topmost first, the way Esc does on a
+  // desktop. A listener is registered only while something is open: with one
+  // registered Back does nothing else, so with nothing open Back is Android's
+  // own and the app goes to the background. The start screen and the paywall
+  // have no way out, so Back there leaves the app too.
+  const backOpen = clearOpen || clearPending || buyScreen === "offer" || !!sheet;
+  const backRun = useRef<() => void>(() => {});
+  backRun.current = () => {
+    if (clearOpen) closeClear();
+    else if (buyScreen === "offer") setOfferOpen(false);
+    else if (sheet) closeSheet();
+  };
+  useEffect(() => {
+    if (!IS_ANDROID || !isTauri() || !backOpen) return;
+    const listener = onBackButtonPress(() => backRun.current()).catch(() => null);
+    return () => { void listener.then(l => l?.unregister()).catch(() => {}); };
+  }, [backOpen]);
 
   // Esc closes the dialog on top, else the sheet.
   useEffect(() => {
@@ -349,7 +653,9 @@ export default function App() {
     if (isTauri()) invoke("set_window_theme", { theme: t }).catch(() => {});
   };
 
-  const loadHolidaysFor = async (year: number, countryCode: string) => {
+  // keepLeave: the start-up fetch for a plan kept from last time, whose leave
+  // days stay as they are.
+  const loadHolidaysFor = async (year: number, countryCode: string, keepLeave = false) => {
     setError(null);
     try {
       const dates = await fetchHolidays(year, countryCode);
@@ -358,8 +664,8 @@ export default function App() {
         year,
         countryCode,
         nationalHolidays: new Set(dates),
-        plannedLeaves: new Set(),
-        halfDayLeaves: new Set(),
+        plannedLeaves: keepLeave ? s.plannedLeaves : new Set(),
+        halfDayLeaves: keepLeave ? s.halfDayLeaves : new Set(),
       }));
       dlog("INFO", "holidays", `${dates.length} public holidays loaded for ${countryCode} ${year}`);
     } catch (e) {
@@ -368,7 +674,7 @@ export default function App() {
       setError({
         text: `Couldn't load the public holidays for ${countryName(countryCode)} ${year}. Check the internet connection, then try again.`,
         action: "Try Again",
-        run: () => void loadHolidaysFor(year, countryCode),
+        run: () => void loadHolidaysFor(year, countryCode, keepLeave),
       });
     }
   };
@@ -406,6 +712,10 @@ export default function App() {
   };
 
   const onPlan = async () => {
+    if (!canUse()) {
+      setMinute(m => m + 1);
+      return;
+    }
     const amount = parseInt(state.paidLeavesAmount, 10);
     if (Number.isNaN(amount) || amount < 0) {
       setLeaveError("Enter how many paid leave days you have, from 0 up.");
@@ -443,6 +753,13 @@ export default function App() {
     markPlanChanged();
   };
 
+  // On Android a picked file is a content:// address, which only Rust can
+  // open; the desktop writes and reads the path itself.
+  const writeText = (path: string, text: string) =>
+    (IS_ANDROID ? invoke<void>("write_picked", { path, text }) : writeTextFile(path, text));
+  const readText = (path: string) =>
+    (IS_ANDROID ? invoke<string>("read_picked", { path }) : readTextFile(path));
+
   const onSave = async () => {
     closeSheet();
     const path = await save({
@@ -451,11 +768,12 @@ export default function App() {
     });
     if (!path) return;
     try {
-      await writeTextFile(path, JSON.stringify(planToFile(state), null, 2));
+      await writeText(path, JSON.stringify(planToFile(state), null, 2));
       dlog("INFO", "file", `plan saved to ${path}`);
       showSnack("Plan saved.");
     } catch (e) {
-      dlog("ERROR", "file", `save ${path}: ${(e as Error).message}`);
+      dlog("ERROR", "file", `save ${path}: ${errText(e)}`);
+      if (trialEnded(e)) return void refreshStore();
       setError({ text: "Couldn't save the plan there. Choose another folder and try again.", action: "Try Again", run: () => void onSave() });
     }
   };
@@ -465,7 +783,7 @@ export default function App() {
     const selected = await open({ multiple: false, filters: [{ name: "Holiday Plan", extensions: ["hplan"] }] });
     if (!selected || Array.isArray(selected)) return;
     try {
-      const text = await readTextFile(selected as string);
+      const text = await readText(selected as string);
       const file = JSON.parse(text) as PlanFile;
       setState(fileToPlan(file));
       setSummaryKey(k => k + 1);
@@ -473,7 +791,7 @@ export default function App() {
       showSnack("Plan opened.");
       markPlanChanged();
     } catch (e) {
-      dlog("ERROR", "file", `open ${selected}: ${(e as Error).message}`);
+      dlog("ERROR", "file", `open ${selected}: ${errText(e)}`);
       setError({ text: "That file couldn't be opened as a plan. Choose a .hplan file saved by More Time at Home.", action: "Try Again", run: () => void onLoad() });
     }
   };
@@ -481,29 +799,36 @@ export default function App() {
   const onExportIcs = async () => {
     closeSheet();
     if (state.plannedLeaves.size === 0) {
-      showSnack("No leave planned yet. Press Plan My Leave, or click a day to mark it.");
+      showSnack(`No leave planned yet. ${PRESS} Plan My Leave, or ${TAP} a day to mark it.`);
       return;
     }
     const path = await save({
-      defaultPath: settingsRef.current.lastIcsExportPath ?? `LeavePlan_${state.year}_${state.countryCode}.ics`,
+      // Android hands back an address, not a path, so the name starts fresh.
+      defaultPath: (IS_ANDROID ? null : settingsRef.current.lastIcsExportPath) ?? `LeavePlan_${state.year}_${state.countryCode}.ics`,
       filters: [{ name: "Calendar file", extensions: ["ics"] }],
     });
     if (!path) return;
     try {
-      await writeTextFile(path, generateIcs(state));
+      await writeText(path, generateIcs(state));
       setSettings({ lastIcsExportPath: path });
       dlog("INFO", "file", `${state.plannedLeaves.size} leave days exported to ${path}`);
       showSnack(`${plural(state.plannedLeaves.size, "leave day", "leave days")} saved to the calendar file.`);
       if (isTauri()) invoke("open_file", { path }).catch(e => dlog("WARN", "file", `open ${path}: ${e}`));
     } catch (e) {
-      dlog("ERROR", "file", `export ${path}: ${(e as Error).message}`);
+      dlog("ERROR", "file", `export ${path}: ${errText(e)}`);
+      if (trialEnded(e)) return void refreshStore();
       setError({ text: "Couldn't save the calendar file there. Choose another folder and try again.", action: "Try Again", run: () => void onExportIcs() });
     }
   };
 
   const onPrint = () => {
     closeSheet();
-    setTimeout(() => window.print(), 250);
+    // Android's web view has no print box of its own: the phone's is opened
+    // from Rust, on this same page and its print rules.
+    setTimeout(() => {
+      if (IS_ANDROID && isTauri()) invoke("print_page").catch(e => dlog("ERROR", "print", String(e)));
+      else window.print();
+    }, 250);
   };
 
   // ── Reminders: a notification before each stretch of leave ──
@@ -521,7 +846,7 @@ export default function App() {
           const body = block.length === 1
             ? `Planned leave starts in ${plural(s.daysBefore, "day", "days")}: ${formatShort(start)}`
             : `${block.length}-day planned leave starts in ${plural(s.daysBefore, "day", "days")}: ${formatShort(start)}`;
-          sendNotification({ title: "More Time at Home", body });
+          sendReminder(body);
           setSettings({ notifiedStarts: [...settingsRef.current.notifiedStarts, start] });
           dlog("INFO", "reminders", `reminder sent for ${start}`);
         } catch (e) {
@@ -620,7 +945,7 @@ export default function App() {
     ].filter(Boolean).join(" · ");
   } else {
     sumTitle = "No leave planned yet";
-    sumSub = `Press Plan My Leave to place your ${Number.isNaN(paid) ? "" : `${paid} `}leave days, or click any day to mark it.`;
+    sumSub = `${PRESS} Plan My Leave to place your ${Number.isNaN(paid) ? "" : `${paid} `}leave days, or ${TAP} any day to mark it.`;
   }
 
   const usageLine = [
@@ -761,10 +1086,12 @@ export default function App() {
         <div className="brand-sub">{usageLine}</div>
         <div className="footer-links">
           <a href="#" className="flink flink-eerie" onClick={e => { e.preventDefault(); openUrl(LINKS.eerie); }}>Made by EERIE</a>
-          <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.report); }}>Report Issue</a>
-          <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.discussions); }}>Discussions</a>
-          <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.feature); }}>Feature Request</a>
-          {!IS_APPLE && (
+          {/* Android: these three are the Support section of Settings, and
+              Support This Project is the row under it. */}
+          {!IS_ANDROID && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.report); }}>Report Issue</a>}
+          {!IS_ANDROID && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.discussions); }}>Discussions</a>}
+          {!IS_ANDROID && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.feature); }}>Feature Request</a>}
+          {!IS_APPLE && !IS_ANDROID && (
             <a href="#" className="flink flink-coffee" onClick={e => { e.preventDefault(); openUrl(LINKS.coffee); }}>&#9749; Support This Project</a>
           )}
         </div>
@@ -783,17 +1110,24 @@ export default function App() {
                 appVersion={appVersion}
                 onDebug={v => void onDebugToggle(v)}
                 onOpenDebug={() => { if (isTauri()) invoke("show_debug").catch(() => {}); }}
+                buyLine={!unbought ? null
+                  : lic.pending ? PENDING_NOTE
+                  : daysLeft > 0 ? (daysLeft === 1 ? "1 day left in your free trial" : `${daysLeft} days left in your free trial`)
+                  : "More Time at Home is a one-time purchase"}
+                canRestore={lic.store}
+                onBuy={() => { closeSheet(); void buyUnlock(false); }}
+                onRestore={() => void restoreUnlock(false)}
                 onTest={async () => {
                   if (!(await askNotifications())) {
-                    showSnack("Windows did not allow notifications for this app. Turn them on in Windows Settings, then try again.");
+                    showSnack(NO_NOTIFICATIONS);
                     return;
                   }
-                  sendNotification({ title: "More Time at Home", body: "Test reminder: this is how upcoming leave alerts look." });
+                  sendReminder("Test reminder: this is how upcoming leave alerts look.");
                 }}
                 onRemindersOn={async () => {
                   setSettings({ remindersEnabled: true });
                   if (!(await askNotifications())) {
-                    showSnack("Windows did not allow notifications for this app. Turn them on in Windows Settings, then try again.");
+                    showSnack(NO_NOTIFICATIONS);
                   }
                 }}
                 onHowTo={() => setSheet("howto")}
@@ -814,7 +1148,7 @@ export default function App() {
                 onPrint={onPrint}
                 onSave={() => void onSave()}
                 onLoad={() => void onLoad()}
-                onClear={() => { closeSheet(); setTimeout(() => setClearOpen(true), 200); }}
+                onClear={() => { setClearPending(true); closeSheet(); setTimeout(() => { setClearOpen(true); setClearPending(false); }, 200); }}
                 onClose={closeSheet}
               />
             )}
@@ -846,6 +1180,88 @@ export default function App() {
           }}
         />
       )}
+
+      {buyScreen && (
+        <BuyPage
+          kind={buyScreen}
+          price={lic.price}
+          daysLeft={daysLeft}
+          pending={lic.pending}
+          msg={buyMsg}
+          busy={buyBusy}
+          onMain={() => void (buyScreen === "start" ? startTrial() : buyUnlock(true))}
+          onRestore={() => void restoreUnlock(true)}
+          onClose={() => setOfferOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── The purchase pages (Android): start, the offer once per launch, paywall ──
+function BuyPage({ kind, price, daysLeft, pending, msg, busy, onMain, onRestore, onClose }: {
+  kind: BuyKind;
+  price: string;
+  daysLeft: number;
+  pending: boolean;
+  msg: { text: string; note: boolean };
+  busy: boolean;
+  onMain: () => void;
+  onRestore: () => void;
+  onClose: () => void;
+}) {
+  const title = kind === "start" ? `Try More Time at Home free for ${TRIAL_DAYS} days`
+    : kind === "paywall" ? "Your free trial has ended"
+    : daysLeft > 0 ? (daysLeft === 1 ? "1 day left in your free trial" : `${daysLeft} days left in your free trial`)
+    : "Buy More Time at Home";
+  const line = kind === "start" ? "Every feature included. No account, no card, no ads."
+    : kind === "paywall" ? `Unlock More Time at Home to keep ${WHAT_STOPS}. Your plan is right where you left it.`
+    : `Unlock it now and keep ${WHAT_STOPS} for good.`;
+  const mainLabel = kind === "start" ? "Start Free Trial" : price ? `Unlock for ${price}` : "Buy More Time at Home";
+  const small = kind === "start" ? "Nothing is charged automatically." : `One payment through ${STORE_NAME}. No subscription.`;
+  const shown = msg.text || (pending && kind !== "start" ? PENDING_NOTE : "");
+  return (
+    <div className="buy-page" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`buy-page-top${kind === "offer" ? " with-close" : ""}`}>
+        {kind === "offer" && (
+          <button className="buy-page-close" type="button" aria-label="Not Now" onClick={onClose}>{I.close}</button>
+        )}
+      </div>
+      <div className="buy-page-scroll">
+        <div className="buy-page-col">
+          <img className="buy-page-icon" src={appIcon} alt="" />
+          <h2 className="buy-page-title">{title}</h2>
+          <p className="buy-page-line">{line}</p>
+          <ul className="buy-page-benefits">
+            {BENEFITS.map(b => (
+              <li key={b}><span className="buy-page-tick">{I.tickSmall}</span>{b}</li>
+            ))}
+          </ul>
+          {kind === "start" ? (
+            <ol className="buy-page-steps">
+              <li><strong>Today</strong><span>Every feature, free.</span></li>
+              <li><strong>{`Day ${TRIAL_DAYS}`}</strong><span>The free trial ends. Nothing is charged.</span></li>
+              <li><strong>After that</strong><span>{`${price ? `${price} once` : "One payment"} to keep ${WHAT_STOPS}. Not a subscription.`}</span></li>
+            </ol>
+          ) : price ? (
+            <div className="buy-plan">
+              <div className="buy-plan-words">
+                <span className="buy-plan-name">Lifetime</span>
+                <span className="buy-plan-note">Pay once. Yours for good.</span>
+              </div>
+              <strong className="buy-plan-price">{price}</strong>
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div className="buy-page-bottom">
+        <div className="buy-page-col">
+          <p className={`buy-page-msg${msg.text && !msg.note ? "" : " note"}`} aria-live="polite">{shown}</p>
+          <button className="buy-page-main" type="button" disabled={busy} onClick={onMain}>{mainLabel}</button>
+          <p className="buy-page-small">{small}</p>
+          <button className="buy-page-restore" type="button" onClick={onRestore}>Restore Purchases</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1080,6 +1496,11 @@ function SettingsSheet(p: {
   setSettings: (patch: Partial<AppSettings>) => void;
   debugOn: boolean;
   appVersion: string;
+  // Android: the purchase card's line until the app is bought, else null.
+  buyLine: string | null;
+  canRestore: boolean;
+  onBuy: () => void;
+  onRestore: () => void;
   onDebug: (v: boolean) => void;
   onOpenDebug: () => void;
   onTest: () => void;
@@ -1091,6 +1512,19 @@ function SettingsSheet(p: {
   return (
     <>
       <SheetHead title="Settings" onClose={p.onClose} />
+
+      {p.buyLine && (
+        <div className="settings-buy">
+          <div className="settings-buy-top">
+            <img className="settings-buy-mark" src={appIcon} alt="" />
+            <div style={{ minWidth: 0 }}>
+              <div className="settings-buy-title">More Time at Home</div>
+              <div className="settings-buy-text">{p.buyLine}</div>
+            </div>
+          </div>
+          <button className="settings-buy-btn" type="button" onClick={p.onBuy}>Buy More Time at Home</button>
+        </div>
+      )}
 
       <div className="group-title">Calendar</div>
       <div className="group">
@@ -1139,11 +1573,12 @@ function SettingsSheet(p: {
       <div className="group">
         <SwitchRow
           label="Show app usage"
-          desc="How much this app is using, shown at the bottom of the window."
+          desc={`How much this app is using, shown at the bottom of the ${IS_ANDROID ? "screen" : "window"}.`}
           checked={p.settings.showUsage}
           onChange={v => p.setSettings({ showUsage: v })}
         />
-        <label className="row">
+        {/* The Debug report opens in a window of its own, which a phone does not have. */}
+        {!IS_ANDROID && <label className="row">
           <span className="row-text">
             <span className="row-label">Debug</span>
             {p.debugOn && (
@@ -1156,7 +1591,7 @@ function SettingsSheet(p: {
             <a href="#" className="accent-link" onClick={e => { e.preventDefault(); p.onOpenDebug(); }}>Open</a>
           )}
           <input className="tick" type="checkbox" checked={p.debugOn} onChange={e => p.onDebug(e.target.checked)} />
-        </label>
+        </label>}
         <button type="button" className="row" onClick={p.onHowTo}>
           <span className="row-text"><span className="row-label">How to Use</span></span>
           <span className="row-chev" />
@@ -1177,6 +1612,43 @@ function SettingsSheet(p: {
           <span className="arrow-out" />
         </button>
       </div>
+
+      {IS_ANDROID && p.canRestore && (
+        <>
+          <div className="group-title">Purchase</div>
+          <div className="group">
+            <button type="button" className="row" onClick={p.onRestore}>
+              <span className="row-text"><span className="row-label">Restore Purchases</span></span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {IS_ANDROID && (
+        <>
+          <div className="group-title">Support</div>
+          <div className="group">
+            <button type="button" className="row" onClick={() => openUrl(LINKS.report)}>
+              <span className="row-text"><span className="row-label">Report Issue</span></span>
+              <span className="arrow-out" />
+            </button>
+            <button type="button" className="row" onClick={() => openUrl(LINKS.discussions)}>
+              <span className="row-text"><span className="row-label">Discussions</span></span>
+              <span className="arrow-out" />
+            </button>
+            <button type="button" className="row" onClick={() => openUrl(LINKS.feature)}>
+              <span className="row-text"><span className="row-label">Feature Request</span></span>
+              <span className="arrow-out" />
+            </button>
+          </div>
+          <div className="group">
+            <button type="button" className="row coffee-row" onClick={() => openUrl(LINKS.coffee)}>
+              <span className="row-text"><span className="row-label">Support This Project</span></span>
+              <span className="arrow-out" />
+            </button>
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -1187,9 +1659,9 @@ function HowToSheet({ onClose }: { onClose: () => void }) {
       <SheetHead title="How to Use" onClose={onClose} />
       <div className="sheet-text">
         <h3>Plan your leave</h3>
-        <p>Pick the year and country at the top; their public holidays load by themselves. Enter how many paid leave days you have and the day to start from, then press Plan My Leave. It places each leave day where it joins the most weekends and holidays into days off, spread across the year.</p>
+        <p>Pick the year and country at the top; their public holidays load by themselves. Enter how many paid leave days you have and the day to start from, then {PRESS.toLowerCase()} Plan My Leave. It places each leave day where it joins the most weekends and holidays into days off, spread across the year.</p>
         <h3>Change any day</h3>
-        <p>Click a day to choose what it is: a working day, a leave day, a half-day leave, a public holiday or a custom holiday (a day off that is not a public holiday, such as a company day off). Right-clicking a leave day switches it between a full and a half day.</p>
+        <p>{IS_ANDROID ? "Tap" : "Click"} a day to choose what it is: a working day, a leave day, a half-day leave, a public holiday or a custom holiday (a day off that is not a public holiday, such as a company day off).{IS_ANDROID ? "" : " Right-clicking a leave day switches it between a full and a half day."}</p>
         <h3>Plan options</h3>
         <p>Options sets limits on each stretch: how many days off in a row, and how many leave days in a row.</p>
         <h3>Keep and share the plan</h3>

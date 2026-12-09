@@ -23,12 +23,26 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-notification = "2"
-tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Desktop only: a phone has one window, with no size or position to remember.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-shell = "2"
 tauri-plugin-window-state = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+# Android: the Play purchase, the calls into MainActivity (system bars,
+# printing, opening the calendar file), the usage line, and the free trial's
+# start date, which lives on the EERIE Worker keyed by a hash of the phone's
+# Android ID so a reinstall cannot restart it.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-iap = "0.9"
+jni = "0.21"
+ureq = "3"
+sha2 = "0.10"
 libc = "0.2"
 
 # The usage line (process times and memory) and the Debug log's crash record.
