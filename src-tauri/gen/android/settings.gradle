@@ -1,3 +1,9 @@
 include ':app'
 
 apply from: 'tauri.settings.gradle'
+
+// The AppGallery build (MORETIME_STORE=huawei): HUAWEI IAP instead of
+// Google Play's purchase. The Google Play build leaves this module out.
+if (System.getenv('MORETIME_STORE') == 'huawei') {
+    include ':huawei'
+}

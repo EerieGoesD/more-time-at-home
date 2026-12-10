@@ -67,6 +67,11 @@ android {
                   exclude("build/**")
                 }.files.toTypedArray()
             )
+            // The AppGallery build: Huawei's global rule, which a library's
+            // consumer file may not carry under AGP 9.
+            if (System.getenv("MORETIME_STORE") == "huawei") {
+                proguardFile(rootProject.file("huawei/app-rules.pro"))
+            }
         }
     }
     compileOptions {
@@ -94,6 +99,10 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    // The AppGallery build only (settings.gradle includes it then).
+    if (System.getenv("MORETIME_STORE") == "huawei") {
+        implementation(project(":huawei"))
+    }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

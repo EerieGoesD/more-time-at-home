@@ -98,21 +98,36 @@ mod play {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    // Must match the product ID created in Play Console exactly.
+    // Must match the product ID created in Play Console exactly. The
+    // AppGallery build's copy is in HuaweiIapPlugin.kt.
+    #[cfg_attr(huawei, allow(dead_code))]
     pub const UNLOCK_ID: &str = "com.eeriegoesd.moretimeathome.unlock";
     // A one-time product; the plugin calls that type "inapp".
+    #[cfg_attr(huawei, allow(dead_code))]
     pub const INAPP: &str = "inapp";
     // Where the trial's start date lives. The last part is this app's name there.
     const TRIAL_URL: &str = "https://eerie-apps-sync.eeriegoesd.workers.dev/trial/more-time-at-home";
     // Trial length in ms. MUST match TRIAL_DAYS in App.tsx. 15 days, so it
     // outlasts Google's 14-day closed test.
+    #[cfg(not(huawei))]
     const TRIAL_MS: i64 = 15 * 86_400_000;
+    // The AppGallery build (MORETIME_STORE=huawei, see build.rs): 7 days,
+    // the same number as App.tsx's Huawei TRIAL_DAYS. It keeps the trial and
+    // the cache exactly as here and swaps only the store calls (store_owned,
+    // product_known, price, buy and restore) for HUAWEI IAP (mod huawei, at
+    // the end, and gen/android/huawei/HuaweiIapPlugin.kt).
+    #[cfg(huawei)]
+    const TRIAL_MS: i64 = 7 * 86_400_000;
     // How long one answer from Play and the Worker is trusted before the gate
     // asks again. Launch and every return to the app ask anyway.
     const FRESH: Duration = Duration::from_secs(10 * 60);
     // The same string is defined in App.tsx; keep the two identical.
+    #[cfg(not(huawei))]
     pub const STORE_UNREACHABLE: &str =
         "Can't connect to Google Play. Check your internet connection and try again.";
+    #[cfg(huawei)]
+    pub const STORE_UNREACHABLE: &str =
+        "Can't connect to AppGallery. Check your internet connection and try again.";
 
     #[derive(Clone, Copy, Default, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase", default)]
@@ -245,8 +260,17 @@ mod play {
         .map_err(|e| e.to_string())?
     }
 
+    // AppGallery: the plugin checks Huawei's signature on the record, so a
+    // true here is a paid unlock. HUAWEI IAP has no pending state here.
+    #[cfg(huawei)]
+    async fn store_owned(app: &AppHandle) -> Result<(bool, bool), String> {
+        let o: super::huawei::Owned = super::huawei::call(app, "owned").await?;
+        Ok((o.owned, false))
+    }
+
     // Ask Play about the unlock. Returns (owned, pending).
-    pub async fn play_owned(app: &AppHandle) -> Result<(bool, bool), String> {
+    #[cfg(not(huawei))]
+    async fn store_owned(app: &AppHandle) -> Result<(bool, bool), String> {
         use tauri_plugin_iap::{IapExt, PurchaseStateValue};
 
         let status = app
@@ -268,6 +292,13 @@ mod play {
                 let _ = app.iap().acknowledge_purchase(token).await;
             }
         }
+        Ok((purchased, pending))
+    }
+
+    // Ask the store about the unlock and keep its answer. Returns (owned,
+    // pending).
+    pub async fn play_owned(app: &AppHandle) -> Result<(bool, bool), String> {
+        let (purchased, pending) = store_owned(app).await?;
 
         let mut lic = read_license(app);
         lic.owned = purchased;
@@ -306,6 +337,13 @@ mod play {
 
     // Ok(true): Play knows the unlock product. Ok(false): Play answered and
     // does not know it (the setup phase). Err: Play could not be reached.
+    #[cfg(huawei)]
+    async fn product_known(app: &AppHandle) -> Result<bool, String> {
+        let p: super::huawei::Product = super::huawei::call(app, "product").await?;
+        Ok(p.known)
+    }
+
+    #[cfg(not(huawei))]
     async fn product_known(app: &AppHandle) -> Result<bool, String> {
         use tauri_plugin_iap::IapExt;
         let resp = app
@@ -398,7 +436,15 @@ pub async fn iap_status(app: AppHandle) -> Result<Status, String> {
     })
 }
 
-#[cfg(target_os = "android")]
+// The AppGallery build: the price AppGallery formats for this phone's country.
+#[cfg(all(target_os = "android", huawei))]
+#[tauri::command]
+pub async fn iap_price(app: AppHandle) -> Result<String, String> {
+    let p: huawei::Product = huawei::call(&app, "product").await?;
+    Ok(p.price)
+}
+
+#[cfg(all(target_os = "android", not(huawei)))]
 #[tauri::command]
 pub async fn iap_price(app: AppHandle) -> Result<String, String> {
     use tauri_plugin_iap::IapExt;
@@ -444,7 +490,25 @@ pub async fn iap_start_trial(app: AppHandle) -> Result<i64, String> {
 // Opens Play's purchase sheet. Resolves once Play reports the purchase as
 // paid; a cancel comes back as an error. A pending purchase never resolves
 // here: the page looks again when the app comes back to the front.
-#[cfg(target_os = "android")]
+// The AppGallery build: AppGallery's checkout, signing in to a HUAWEI ID
+// first if needed. A cancel comes back as an error with "cancel" in it.
+#[cfg(all(target_os = "android", huawei))]
+#[tauri::command]
+pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
+    let o: huawei::Owned = huawei::call(&app, "buy").await?;
+    let mut lic = read_license(&app);
+    lic.owned = o.owned;
+    write_license(&app, &lic);
+    if let Ok(mut last) = play::LAST.lock() {
+        if let Some(v) = last.as_mut() {
+            v.owned = o.owned;
+            v.pending = false;
+        }
+    }
+    Ok(o.owned)
+}
+
+#[cfg(all(target_os = "android", not(huawei)))]
 #[tauri::command]
 pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
     use tauri_plugin_iap::{IapExt, PurchaseRequest};
@@ -466,7 +530,15 @@ pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
 
 // For a reinstall or a new phone. The answer comes from Play, so editing
 // license.json cannot make "owned" true, and no answer is an error.
-#[cfg(target_os = "android")]
+// The AppGallery build: AppGallery's own record for this HUAWEI ID.
+#[cfg(all(target_os = "android", huawei))]
+#[tauri::command]
+pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
+    let (owned, _) = play::play_owned(&app).await.map_err(|_| play::STORE_UNREACHABLE.to_string())?;
+    Ok(owned)
+}
+
+#[cfg(all(target_os = "android", not(huawei)))]
 #[tauri::command]
 pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
     use tauri_plugin_iap::IapExt;
@@ -520,4 +592,53 @@ pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
 pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
     let _ = &app;
     Err(NOT_STORE_BUILD.to_string())
+}
+
+/// The AppGallery build's link to HUAWEI IAP: the Kotlin plugin in
+/// gen/android/huawei (HuaweiIapPlugin.kt), which only exists in that build.
+#[cfg(all(target_os = "android", huawei))]
+pub mod huawei {
+    use serde::de::DeserializeOwned;
+    use serde::Deserialize;
+    use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+    use tauri::{AppHandle, Manager, Wry};
+
+    struct Iap(PluginHandle<Wry>);
+
+    #[derive(Deserialize)]
+    pub struct Owned {
+        pub owned: bool,
+    }
+
+    #[derive(Deserialize)]
+    pub struct Product {
+        pub known: bool,
+        #[serde(default)]
+        pub price: String,
+    }
+
+    pub fn init() -> TauriPlugin<Wry> {
+        Builder::new("huawei-iap")
+            // Tells the page it is the AppGallery build (App.tsx, isHuawei):
+            // its 7-day trial, AppGallery's name in the purchase text and the
+            // Contact Support row.
+            .js_init_script("window.__MT_STORE__ = 'huawei';")
+            .setup(|app, api| {
+                let handle = api.register_android_plugin(
+                    "com.eeriegoesd.moretimeathome.huawei",
+                    "HuaweiIapPlugin",
+                )?;
+                app.manage(Iap(handle));
+                Ok(())
+            })
+            .build()
+    }
+
+    pub async fn call<T: DeserializeOwned>(app: &AppHandle, command: &str) -> Result<T, String> {
+        let handle = app.state::<Iap>().0.clone();
+        handle
+            .run_mobile_plugin_async::<T>(command, serde_json::json!({}))
+            .await
+            .map_err(|e| e.to_string())
+    }
 }

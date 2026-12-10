@@ -269,9 +269,14 @@ pub fn run() {
     }
 
     // Google Play's purchase.
-    #[cfg(target_os = "android")]
+    #[cfg(all(target_os = "android", not(huawei)))]
     {
         builder = builder.plugin(tauri_plugin_iap::init());
+    }
+    // The AppGallery build: HUAWEI IAP in place of Google Play's.
+    #[cfg(all(target_os = "android", huawei))]
+    {
+        builder = builder.plugin(licensing::huawei::init());
     }
 
     builder

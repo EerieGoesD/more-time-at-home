@@ -44,6 +44,9 @@ const LINKS = {
   feature: "https://support.eeriegoesd.com/suggest-feature/more-time-at-home",
   coffee: "https://buymeacoffee.com/eeriegoesd",
   nager: "https://date.nager.at",
+  privacy: "https://eeriegoesd.com/privacy-policy/more-time-at-home/",
+  terms: "https://eeriegoesd.com/terms/more-time-at-home/",
+  contact: "mailto:eeriegoesd@gmail.com",
 };
 
 const IS_APPLE =
@@ -57,10 +60,14 @@ const NO_NOTIFICATIONS = IS_ANDROID
   : "Windows did not allow notifications for this app. Turn them on in Windows Settings, then try again.";
 
 // ── The Google Play free trial and purchase (Android only) ──
-// MUST match TRIAL_MS in src-tauri/src/licensing.rs.
-const TRIAL_DAYS = 15;
+// The AppGallery build (MORETIME_STORE=huawei) sells through HUAWEI IAP
+// instead; its plugin sets this before the page runs (licensing.rs, huawei).
+const IS_HUAWEI = (window as unknown as { __MT_STORE__?: string }).__MT_STORE__ === "huawei";
+// MUST match TRIAL_MS in src-tauri/src/licensing.rs (7 days in the AppGallery
+// build, 15 in the Google Play one).
+const TRIAL_DAYS = IS_HUAWEI ? 7 : 15;
 const DAY_MS = 86400000;
-const STORE_NAME = "Google Play";
+const STORE_NAME = IS_HUAWEI ? "AppGallery" : "Google Play";
 // The same string is defined in licensing.rs; keep the two identical.
 const STORE_UNREACHABLE = `Can't connect to ${STORE_NAME}. Check your internet connection and try again.`;
 const CANCEL_NOTE = "Purchase canceled.";
@@ -535,7 +542,7 @@ export default function App() {
         }
         applyStatus(s);
       }
-      say(licRef.current.owned ? "Purchase restored." : "No purchase found for this Google account.", true);
+      say(licRef.current.owned ? "Purchase restored." : (IS_HUAWEI ? "No purchase found for this HUAWEI ID." : "No purchase found for this Google account."), true);
     } catch (e) {
       if (isUserCancel(e)) say(CANCEL_NOTE, true);
       else say(friendlyStoreError(e), false);
@@ -1640,6 +1647,27 @@ function SettingsSheet(p: {
               <span className="row-text"><span className="row-label">Feature Request</span></span>
               <span className="arrow-out" />
             </button>
+            {/* AppGallery review asks for a contact address, the privacy
+                policy and the terms of use inside the app. */}
+            {IS_HUAWEI && (
+              <>
+                <button type="button" className="row" onClick={() => openUrl(LINKS.contact)}>
+                  <span className="row-text">
+                    <span className="row-label">Contact Support</span>
+                    <span className="row-desc">eeriegoesd@gmail.com</span>
+                  </span>
+                  <span className="arrow-out" />
+                </button>
+                <button type="button" className="row" onClick={() => openUrl(LINKS.privacy)}>
+                  <span className="row-text"><span className="row-label">Privacy Policy</span></span>
+                  <span className="arrow-out" />
+                </button>
+                <button type="button" className="row" onClick={() => openUrl(LINKS.terms)}>
+                  <span className="row-text"><span className="row-label">Terms of Use</span></span>
+                  <span className="arrow-out" />
+                </button>
+              </>
+            )}
           </div>
           <div className="group">
             <button type="button" className="row coffee-row" onClick={() => openUrl(LINKS.coffee)}>
