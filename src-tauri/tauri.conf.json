@@ -61,7 +61,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
+    "category": "Productivity",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -73,6 +76,14 @@
       "nsis": {
         "installMode": "perMachine"
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    },
+    "iOS": {
+      "developmentTeam": "R8G3Q53T4G",
+      "minimumSystemVersion": "15.0",
+      "bundleVersion": "1"
     }
   }
 }

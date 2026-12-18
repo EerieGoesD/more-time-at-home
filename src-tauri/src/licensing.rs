@@ -9,6 +9,10 @@
 // kept, with "now" never earlier than the latest time it has seen, so winding
 // the clock back buys nothing (app_related/android/google_app_billing_models.txt).
 //
+// Mac, iPhone and iPad (App Store): 7 days, then one purchase. Starting the
+// trial buys a free item, so the start date is Apple's and is tied to the
+// Apple Account; apple_store.rs holds that code (the same as Studyist's).
+//
 // Windows is sold through the Microsoft Store as a paid app, so every command
 // here is inert there and the app has no trial and no gate.
 
@@ -21,10 +25,10 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 // The same words are tested for in App.tsx ("free trial has ended").
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "android", target_os = "macos", target_os = "ios")), allow(dead_code))]
 pub const TRIAL_ENDED: &str = "Your free trial has ended. Buy More Time at Home to keep using it.";
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
 const NOT_STORE_BUILD: &str = "Purchases only work in the Google Play version of More Time at Home.";
 
 #[cfg(target_os = "android")]
@@ -55,7 +59,7 @@ pub struct Status {
 // Whether this build sells through a store at all. Windows is paid up front.
 #[tauri::command]
 pub fn store_build() -> bool {
-    cfg!(target_os = "android")
+    cfg!(any(target_os = "android", target_os = "macos", target_os = "ios"))
 }
 
 // Whether this is a development build. The page's preview of the purchase
@@ -554,44 +558,90 @@ pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
 // Windows and anywhere else: no store, no gate
 // ═════════════════════════════════════════════════════════════════
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
 pub async fn has_access(_app: &AppHandle) -> bool {
     true
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
 #[tauri::command]
 pub async fn iap_status(app: AppHandle) -> Result<Status, String> {
     let _ = &app;
     Ok(Status { owned: true, pending: false, trial_start_ms: 0, now_ms: 0, store_ready: false, setup: false })
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
 #[tauri::command]
 pub async fn iap_price(app: AppHandle) -> Result<String, String> {
     let _ = &app;
     Ok(String::new())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
 #[tauri::command]
 pub async fn iap_start_trial(app: AppHandle) -> Result<i64, String> {
     let _ = &app;
     Err(NOT_STORE_BUILD.to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
 #[tauri::command]
 pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
     let _ = &app;
     Err(NOT_STORE_BUILD.to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
 #[tauri::command]
 pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
     let _ = &app;
     Err(NOT_STORE_BUILD.to_string())
+}
+
+// ═════════════════════════════════════════════════════════════════
+// Mac, iPhone and iPad: the App Store (apple_store.rs does the asking).
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub async fn has_access(app: &AppHandle) -> bool {
+    crate::apple_store::has_access(app).await
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command]
+pub async fn iap_status(app: AppHandle) -> Result<Status, String> {
+    let s = crate::apple_store::iap_status(app).await;
+    Ok(Status {
+        owned: s.owned,
+        pending: false,
+        trial_start_ms: s.trial_start_ms,
+        now_ms: s.now_ms,
+        store_ready: s.store_ready,
+        setup: false,
+    })
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command]
+pub async fn iap_price(app: AppHandle) -> Result<String, String> {
+    Ok(crate::apple_store::iap_price(app).await)
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command]
+pub async fn iap_start_trial(app: AppHandle) -> Result<i64, String> {
+    crate::apple_store::iap_start_trial(app).await
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command]
+pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
+    crate::apple_store::iap_buy(app).await
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[tauri::command]
+pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
+    crate::apple_store::iap_restore(app).await
 }
 
 /// The AppGallery build's link to HUAWEI IAP: the Kotlin plugin in

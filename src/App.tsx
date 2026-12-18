@@ -52,27 +52,38 @@ const LINKS = {
 const IS_APPLE =
   document.documentElement.classList.contains("mac") || document.documentElement.classList.contains("ios");
 const IS_ANDROID = document.documentElement.classList.contains("android");
+const IS_IOS = document.documentElement.classList.contains("ios");
+const IS_MAC = document.documentElement.classList.contains("mac");
+// A phone or tablet: one window, a finger, and the footer's links in Settings.
+const IS_TOUCH = IS_ANDROID || IS_IOS;
 // What a press is called: a finger taps, a mouse clicks.
-const TAP = IS_ANDROID ? "tap" : "click";
-const PRESS = IS_ANDROID ? "Tap" : "Press";
+const TAP = IS_TOUCH ? "tap" : "click";
+const PRESS = IS_TOUCH ? "Tap" : "Press";
 const NO_NOTIFICATIONS = IS_ANDROID
   ? "Notifications are off for More Time at Home. Turn them on in your phone's settings, then try again."
+  : IS_IOS ? "Notifications are off for More Time at Home. Turn them on in Settings > Notifications, then try again."
+  : IS_MAC ? "Notifications are off for More Time at Home. Turn them on in System Settings > Notifications, then try again."
   : "Windows did not allow notifications for this app. Turn them on in Windows Settings, then try again.";
 
-// ── The Google Play free trial and purchase (Android only) ──
+// ── The free trial and purchase: Google Play and AppGallery (Android), the
+// App Store (Mac, iPhone and iPad: app-related/apple/free_trial_model.txt) ──
 // The AppGallery build (MORETIME_STORE=huawei) sells through HUAWEI IAP
 // instead; its plugin sets this before the page runs (licensing.rs, huawei).
 const IS_HUAWEI = (window as unknown as { __MT_STORE__?: string }).__MT_STORE__ === "huawei";
-// MUST match TRIAL_MS in src-tauri/src/licensing.rs (7 days in the AppGallery
-// build, 15 in the Google Play one).
-const TRIAL_DAYS = IS_HUAWEI ? 7 : 15;
+// MUST match TRIAL_MS in src-tauri/src/licensing.rs and apple_store.rs (7 days
+// in the App Store and AppGallery builds, 15 in the Google Play one).
+const TRIAL_DAYS = IS_APPLE || IS_HUAWEI ? 7 : 15;
 const DAY_MS = 86400000;
-const STORE_NAME = IS_HUAWEI ? "AppGallery" : "Google Play";
+const STORE_NAME = IS_APPLE ? "the App Store" : IS_HUAWEI ? "AppGallery" : "Google Play";
 // The same string is defined in licensing.rs; keep the two identical.
 const STORE_UNREACHABLE = `Can't connect to ${STORE_NAME}. Check your internet connection and try again.`;
 const CANCEL_NOTE = "Purchase canceled.";
 const PENDING_NOTE = `Your purchase is waiting for ${STORE_NAME}.`;
 const WHAT_STOPS = "planning your leave";
+// The App Store pages (paywall_layout.txt): what the app does, and what stops.
+const APP_NAME = "More Time at Home";
+const APPLE_LINE = "Places your paid leave around public holidays for the most days off.";
+const APPLE_AFTER = `Planning and saving stop until you buy ${APP_NAME}.`;
 const BENEFITS = [
   "Leave placed around public holidays",
   "Public holidays for 26 countries",
@@ -110,7 +121,7 @@ interface Lic {
 }
 
 const LIC0: Lic = {
-  store: IS_ANDROID && isTauri(), known: false, ready: false, setup: false, owned: false, pending: false,
+  store: (IS_ANDROID || IS_APPLE) && isTauri(), known: false, ready: false, setup: false, owned: false, pending: false,
   trialStartMs: 0, clockAhead: 0, price: "", preview: false,
 };
 
@@ -139,7 +150,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   notifiedStarts: [],
   lastIcsExportPath: null,
   // On a phone the usage line starts off; Settings turns it on.
-  showUsage: !IS_ANDROID,
+  showUsage: !IS_TOUCH,
 };
 
 function loadSettings(): AppSettings {
@@ -170,9 +181,9 @@ function openUrl(url: string) {
 
 const INITIAL_YEAR = new Date().getFullYear();
 
-// Android: the plan kept from the last time the app was open.
+// Android, iPhone and iPad: the plan kept from the last time the app was open.
 function readSavedPlan(): PlanState | null {
-  if (!IS_ANDROID) return null;
+  if (!IS_TOUCH) return null;
   try {
     const raw = localStorage.getItem(PLAN_KEY);
     if (!raw) return null;
@@ -391,6 +402,8 @@ export default function App() {
     setLicState(next);
   };
   const [offerOpen, setOfferOpen] = useState(false);
+  // The App Store build's pop-up: a message and OK, on top of Settings.
+  const [alertText, setAlertText] = useState("");
   // The buy page opens by itself once per launch, never twice.
   const offerShown = useRef(false);
   const [buyMsg, setBuyMsg] = useState<{ text: string; note: boolean }>({ text: "", note: true });
@@ -434,7 +447,7 @@ export default function App() {
             known: true,
             ready: kind !== "setup",
             setup: kind === "setup",
-            price: flag === "noprice" ? "" : "$2.99",
+            price: flag === "noprice" ? "" : IS_APPLE ? "3,99 €" : "$2.99",
             owned: kind === "owned",
             trialStartMs: kind === "trial" ? Date.now() - 2 * DAY_MS : kind === "expired" ? Date.now() - (TRIAL_DAYS + 1) * DAY_MS : 0,
           });
@@ -469,14 +482,18 @@ export default function App() {
   const trialLeftMs = lic.trialStartMs + TRIAL_DAYS * DAY_MS - (Date.now() + lic.clockAhead);
   const unbought = lic.store && lic.known && !lic.owned;
   // The start screen and the paywall cannot be closed, and win over the offer.
-  const forced: BuyKind | null = unbought && !lic.setup
+  // The App Store build shows them only once the store has answered; while
+  // it is silent the app stays open (free_trial_model.txt, fail-open).
+  const forced: BuyKind | null = unbought && !lic.setup && (!IS_APPLE || lic.ready)
     ? (lic.trialStartMs === 0 ? "start" : trialLeftMs <= 0 ? "paywall" : null)
     : null;
   const buyScreen: BuyKind | null = !unbought ? null : forced ?? (offerOpen ? "offer" : null);
   const daysLeft = lic.trialStartMs > 0 && !lic.setup && trialLeftMs > 0 ? Math.max(1, Math.ceil(trialLeftMs / DAY_MS)) : 0;
 
   useEffect(() => {
-    if (unbought && !forced && !offerShown.current) {
+    // The App Store build never opens it by itself: the trial bar is the way
+    // to buy there (free_trial_model.txt).
+    if (!IS_APPLE && unbought && !forced && !offerShown.current) {
       offerShown.current = true;
       setBuyMsg({ text: "", note: true });
       setOfferOpen(true);
@@ -488,6 +505,7 @@ export default function App() {
   const canUse = () => {
     const l = licRef.current;
     if (!l.store || !l.known || l.owned || l.setup) return true;
+    if (IS_APPLE && !l.ready) return true;
     return l.trialStartMs > 0 && l.trialStartMs + TRIAL_DAYS * DAY_MS - (Date.now() + l.clockAhead) > 0;
   };
 
@@ -530,8 +548,11 @@ export default function App() {
   };
 
   const restoreUnlock = async (fromPage: boolean) => {
+    // The App Store build's Settings has no message line: its answer opens in
+    // a pop-up on top of Settings (paywall_layout.txt, section 1).
     const say = (text: string, note: boolean) =>
-      (fromPage && !licRef.current.owned ? setBuyMsg({ text, note }) : showSnack(text));
+      (fromPage && !licRef.current.owned ? setBuyMsg({ text, note })
+        : IS_APPLE && !fromPage ? setAlertText(text) : showSnack(text));
     try {
       if (!licRef.current.preview) {
         await invoke("iap_restore");
@@ -542,16 +563,16 @@ export default function App() {
         }
         applyStatus(s);
       }
-      say(licRef.current.owned ? "Purchase restored." : (IS_HUAWEI ? "No purchase found for this HUAWEI ID." : "No purchase found for this Google account."), true);
+      say(licRef.current.owned ? "Purchase restored." : (IS_APPLE ? "No purchase found for this Apple ID." : IS_HUAWEI ? "No purchase found for this HUAWEI ID." : "No purchase found for this Google account."), true);
     } catch (e) {
       if (isUserCancel(e)) say(CANCEL_NOTE, true);
       else say(friendlyStoreError(e), false);
     }
   };
 
-  // Android: the plan is kept as it changes.
+  // Android, iPhone and iPad: the plan is kept as it changes.
   useEffect(() => {
-    if (!IS_ANDROID) return;
+    if (!IS_TOUCH) return;
     try { localStorage.setItem(PLAN_KEY, JSON.stringify(planToFile(state))); } catch { /* ignore */ }
   }, [state]);
 
@@ -761,25 +782,43 @@ export default function App() {
   };
 
   // On Android a picked file is a content:// address, which only Rust can
-  // open; the desktop writes and reads the path itself.
+  // open; the App Store builds write through Rust too, so nothing is written
+  // once the free trial has ended. Windows writes and reads the path itself.
+  const viaRust = IS_ANDROID || IS_APPLE;
   const writeText = (path: string, text: string) =>
-    (IS_ANDROID ? invoke<void>("write_picked", { path, text }) : writeTextFile(path, text));
+    (viaRust ? invoke<void>("write_picked", { path, text }) : writeTextFile(path, text));
   const readText = (path: string) =>
-    (IS_ANDROID ? invoke<string>("read_picked", { path }) : readTextFile(path));
+    (viaRust ? invoke<string>("read_picked", { path }) : readTextFile(path));
+
+  // Asks where to save, then writes. iPhone and iPad: the save box copies a
+  // file the app already has, so the file is written first, in the app's own
+  // Documents folder, and taken away again once the box closes
+  // (app-related/apple/ios/saving_files.txt). Null when the box was closed.
+  const saveFile = async (suggested: string, startAt: string | null, filter: { name: string; extensions: string[] }, text: string): Promise<string | null> => {
+    if (IS_IOS) {
+      await invoke("stage_export", { name: suggested, text });
+      try {
+        return (await save({ defaultPath: suggested, filters: [filter] })) ?? null;
+      } finally {
+        invoke("unstage_export", { name: suggested }).catch(() => {});
+      }
+    }
+    const path = await save({ defaultPath: startAt ?? suggested, filters: [filter] });
+    if (!path) return null;
+    await writeText(path, text);
+    return path;
+  };
 
   const onSave = async () => {
     closeSheet();
-    const path = await save({
-      defaultPath: `HolidayPlan_${state.year}_${state.countryCode}.hplan`,
-      filters: [{ name: "Holiday Plan", extensions: ["hplan"] }],
-    });
-    if (!path) return;
     try {
-      await writeText(path, JSON.stringify(planToFile(state), null, 2));
+      const path = await saveFile(`HolidayPlan_${state.year}_${state.countryCode}.hplan`, null,
+        { name: "Holiday Plan", extensions: ["hplan"] }, JSON.stringify(planToFile(state), null, 2));
+      if (!path) return;
       dlog("INFO", "file", `plan saved to ${path}`);
       showSnack("Plan saved.");
     } catch (e) {
-      dlog("ERROR", "file", `save ${path}: ${errText(e)}`);
+      dlog("ERROR", "file", `save: ${errText(e)}`);
       if (trialEnded(e)) return void refreshStore();
       setError({ text: "Couldn't save the plan there. Choose another folder and try again.", action: "Try Again", run: () => void onSave() });
     }
@@ -809,20 +848,20 @@ export default function App() {
       showSnack(`No leave planned yet. ${PRESS} Plan My Leave, or ${TAP} a day to mark it.`);
       return;
     }
-    const path = await save({
-      // Android hands back an address, not a path, so the name starts fresh.
-      defaultPath: (IS_ANDROID ? null : settingsRef.current.lastIcsExportPath) ?? `LeavePlan_${state.year}_${state.countryCode}.ics`,
-      filters: [{ name: "Calendar file", extensions: ["ics"] }],
-    });
-    if (!path) return;
     try {
-      await writeText(path, generateIcs(state));
-      setSettings({ lastIcsExportPath: path });
+      // Android hands back an address, not a path, so the name starts fresh;
+      // so does the iPhone's save box.
+      const path = await saveFile(`LeavePlan_${state.year}_${state.countryCode}.ics`,
+        IS_TOUCH ? null : settingsRef.current.lastIcsExportPath,
+        { name: "Calendar file", extensions: ["ics"] }, generateIcs(state));
+      if (!path) return;
+      if (!IS_IOS) setSettings({ lastIcsExportPath: path });
       dlog("INFO", "file", `${state.plannedLeaves.size} leave days exported to ${path}`);
       showSnack(`${plural(state.plannedLeaves.size, "leave day", "leave days")} saved to the calendar file.`);
-      if (isTauri()) invoke("open_file", { path }).catch(e => dlog("WARN", "file", `open ${path}: ${e}`));
+      // An iPhone or iPad cannot hand a file path to another app.
+      if (isTauri() && !IS_IOS) invoke("open_file", { path }).catch(e => dlog("WARN", "file", `open ${path}: ${e}`));
     } catch (e) {
-      dlog("ERROR", "file", `export ${path}: ${errText(e)}`);
+      dlog("ERROR", "file", `export: ${errText(e)}`);
       if (trialEnded(e)) return void refreshStore();
       setError({ text: "Couldn't save the calendar file there. Choose another folder and try again.", action: "Try Again", run: () => void onExportIcs() });
     }
@@ -830,10 +869,11 @@ export default function App() {
 
   const onPrint = () => {
     closeSheet();
-    // Android's web view has no print box of its own: the phone's is opened
-    // from Rust, on this same page and its print rules.
+    // Android's and the iPhone's web views have no print box of their own:
+    // the system's is opened from Rust, on this same page and its print rules.
+    // The Mac asks its web view to print the same way.
     setTimeout(() => {
-      if (IS_ANDROID && isTauri()) invoke("print_page").catch(e => dlog("ERROR", "print", String(e)));
+      if ((IS_ANDROID || IS_APPLE) && isTauri()) invoke("print_page").catch(e => dlog("ERROR", "print", String(e)));
       else window.print();
     }, 250);
   };
@@ -966,6 +1006,21 @@ export default function App() {
 
   return (
     <div id="app">
+      {IS_APPLE && unbought && !forced && (
+        <div className="trial-bar">
+          <span className="trial-text">
+            {lic.ready && daysLeft > 0
+              ? (daysLeft === 1 ? "1 day left in your free trial" : `${daysLeft} days left in your free trial`)
+              : `${APP_NAME} is a one-time purchase`}
+          </span>
+          <button className="btn btn-accent" type="button" disabled={buyBusy} onClick={() => {
+            if (lic.ready && daysLeft > 0) void buyUnlock(false);
+            else { setBuyMsg({ text: "", note: true }); setOfferOpen(true); }
+          }}>
+            {lic.ready && daysLeft > 0 ? (lic.price ? `Buy for ${lic.price}` : "Buy") : `Buy ${APP_NAME}`}
+          </button>
+        </div>
+      )}
       <div className="shell">
         <main className="content" onScroll={e => setScrolled((e.target as HTMLElement).scrollTop > 2)}>
           <header className={`header${scrolled ? " scrolled" : ""}`}>
@@ -1095,9 +1150,9 @@ export default function App() {
           <a href="#" className="flink flink-eerie" onClick={e => { e.preventDefault(); openUrl(LINKS.eerie); }}>Made by EERIE</a>
           {/* Android: these three are the Support section of Settings, and
               Support This Project is the row under it. */}
-          {!IS_ANDROID && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.report); }}>Report Issue</a>}
-          {!IS_ANDROID && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.discussions); }}>Discussions</a>}
-          {!IS_ANDROID && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.feature); }}>Feature Request</a>}
+          {!IS_TOUCH && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.report); }}>Report Issue</a>}
+          {!IS_TOUCH && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.discussions); }}>Discussions</a>}
+          {!IS_TOUCH && <a href="#" className="flink" onClick={e => { e.preventDefault(); openUrl(LINKS.feature); }}>Feature Request</a>}
           {!IS_APPLE && !IS_ANDROID && (
             <a href="#" className="flink flink-coffee" onClick={e => { e.preventDefault(); openUrl(LINKS.coffee); }}>&#9749; Support This Project</a>
           )}
@@ -1117,11 +1172,12 @@ export default function App() {
                 appVersion={appVersion}
                 onDebug={v => void onDebugToggle(v)}
                 onOpenDebug={() => { if (isTauri()) invoke("show_debug").catch(() => {}); }}
-                buyLine={!unbought ? null
+                buyLine={!unbought || IS_APPLE ? null
                   : lic.pending ? PENDING_NOTE
                   : daysLeft > 0 ? (daysLeft === 1 ? "1 day left in your free trial" : `${daysLeft} days left in your free trial`)
                   : "More Time at Home is a one-time purchase"}
                 canRestore={lic.store}
+                appleRestore={IS_APPLE && lic.store}
                 onBuy={() => { closeSheet(); void buyUnlock(false); }}
                 onRestore={() => void restoreUnlock(false)}
                 onTest={async () => {
@@ -1188,7 +1244,20 @@ export default function App() {
         />
       )}
 
-      {buyScreen && (
+      {alertText && <AlertDialog text={alertText} onClose={() => setAlertText("")} />}
+
+      {buyScreen && IS_APPLE && (
+        <AppleBuyPage
+          kind={buyScreen}
+          price={lic.price}
+          msg={buyMsg}
+          busy={buyBusy}
+          onMain={() => void (buyScreen === "start" ? startTrial() : buyUnlock(true))}
+          onRestore={() => void restoreUnlock(true)}
+          onClose={() => setOfferOpen(false)}
+        />
+      )}
+      {buyScreen && !IS_APPLE && (
         <BuyPage
           kind={buyScreen}
           price={lic.price}
@@ -1267,6 +1336,128 @@ function BuyPage({ kind, price, daysLeft, pending, msg, busy, onMain, onRestore,
           <button className="buy-page-main" type="button" disabled={busy} onClick={onMain}>{mainLabel}</button>
           <p className="buy-page-small">{small}</p>
           <button className="buy-page-restore" type="button" onClick={onRestore}>Restore Purchases</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── The App Store purchase pages: start, paywall and the offer
+// (app-related/apple/paywall_layout.txt). The price comes first and biggest;
+// one column on iPhone and iPad, two side by side in a Mac window. ──
+function AppleBuyPage({ kind, price, msg, busy, onMain, onRestore, onClose }: {
+  kind: BuyKind;
+  price: string;
+  msg: { text: string; note: boolean };
+  busy: boolean;
+  onMain: () => void;
+  onRestore: () => void;
+  onClose: () => void;
+}) {
+  // Esc closes the offer only; the start page and the paywall ignore it.
+  useEffect(() => {
+    if (kind !== "offer") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [kind, onClose]);
+  const title = kind === "start" ? APP_NAME : kind === "paywall" ? "Your free trial has ended" : `Buy ${APP_NAME}`;
+  const once = price ? "" : " You pay once.";
+  const line = kind === "start" ? `${APPLE_LINE}${once}` : `Buy ${APP_NAME} to keep ${WHAT_STOPS}.${once}`;
+  const mainLabel = kind === "start" ? "Start Free Trial" : price ? `Buy for ${price}` : `Buy ${APP_NAME}`;
+  const left = (
+    <>
+      <img className="buy-page-icon" src={appIcon} alt="" />
+      <h2 className="buy-page-title">{title}</h2>
+      <p className="buy-page-line">{line}</p>
+    </>
+  );
+  const benefits = (
+    <ul className="buy-page-benefits">
+      {BENEFITS.map(b => (
+        <li key={b}><span className="buy-page-tick">{I.tickSmall}</span>{b}</li>
+      ))}
+    </ul>
+  );
+  const priceBox = price ? (
+    <div className="buy-page-price">
+      <span className="buy-page-plan">Lifetime</span>
+      <strong>{price}</strong>
+      <span className="buy-page-paid">Paid once. Not a subscription.</span>
+    </div>
+  ) : null;
+  const steps = kind === "start" ? (
+    <ol className="buy-page-steps">
+      <li><strong>Today</strong><span>{`Every feature, free for ${TRIAL_DAYS} days.`}</span></li>
+      <li><strong>{`Day ${TRIAL_DAYS}`}</strong><span>The free trial ends. Nothing is charged.</span></li>
+      <li><strong>After that</strong><span>{APPLE_AFTER}</span></li>
+    </ol>
+  ) : null;
+  const msgLine = <p className={`buy-page-msg${msg.text && !msg.note ? "" : " note"}`} aria-live="polite">{msg.text}</p>;
+  const action = (
+    <>
+      <button className="buy-page-main" type="button" disabled={busy} onClick={onMain}>{mainLabel}</button>
+      {kind === "start" && <p className="buy-page-small">Nothing is charged automatically.</p>}
+      <button className="buy-page-restore" type="button" disabled={busy} onClick={onRestore}>Restore Purchases</button>
+    </>
+  );
+  const close = kind === "offer"
+    ? <button className="buy-page-close" type="button" aria-label="Not Now" onClick={onClose}>{I.close}</button>
+    : null;
+
+  if (IS_MAC) {
+    return (
+      <div className="buy-page apple mac" role="dialog" aria-modal="true" aria-label={title}>
+        {close}
+        <div className="buy-mac">
+          <div className="buy-mac-left">{left}{benefits}</div>
+          <div className="buy-mac-right">{priceBox}{steps}{action}{msgLine}</div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="buy-page apple" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`buy-page-top${close ? " with-close" : ""}`}>{close}</div>
+      <div className="buy-page-scroll">
+        <div className="buy-page-col">
+          {left}
+          {priceBox}
+          {steps}
+          {benefits}
+        </div>
+      </div>
+      <div className="buy-page-bottom">
+        <div className="buy-page-col">
+          {msgLine}
+          {action}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// A message and OK, on top of Settings: the App Store build's answer to
+// Restore Purchases there. OK or Esc closes it.
+function AlertDialog({ text, onClose }: { text: string; onClose: () => void }) {
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    okRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <div className="overlay dialog-overlay" onClick={onClose}>
+      <div className="sheet dialog" role="alertdialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+        <p className="alert-text">{text}</p>
+        <div className="sheet-actions">
+          <span className="spacer" />
+          <button ref={okRef} className="btn btn-accent" type="button" onClick={onClose}>OK</button>
         </div>
       </div>
     </div>
@@ -1453,7 +1644,7 @@ function ActionsSheet({ hasLeave, onExport, onPrint, onSave, onLoad, onClear, on
             <span className="row-label">Export to Calendar</span>
             <span className="row-desc">
               {hasLeave
-                ? "Saves an .ics file with each stretch of leave as one event, with an alert 7 days before, and opens it."
+                ? "Saves an .ics file with each stretch of leave as one event, with an alert 7 days before" + (IS_IOS ? "." : ", and opens it.")
                 : "No leave planned yet."}
             </span>
           </span>
@@ -1506,6 +1697,8 @@ function SettingsSheet(p: {
   // Android: the purchase card's line until the app is bought, else null.
   buyLine: string | null;
   canRestore: boolean;
+  // The App Store build: Restore Purchases in the footer, left of Done.
+  appleRestore: boolean;
   onBuy: () => void;
   onRestore: () => void;
   onDebug: (v: boolean) => void;
@@ -1580,12 +1773,12 @@ function SettingsSheet(p: {
       <div className="group">
         <SwitchRow
           label="Show app usage"
-          desc={`How much this app is using, shown at the bottom of the ${IS_ANDROID ? "screen" : "window"}.`}
+          desc={`How much this app is using, shown at the bottom of the ${IS_TOUCH ? "screen" : "window"}.`}
           checked={p.settings.showUsage}
           onChange={v => p.setSettings({ showUsage: v })}
         />
         {/* The Debug report opens in a window of its own, which a phone does not have. */}
-        {!IS_ANDROID && <label className="row">
+        {!IS_TOUCH && <label className="row">
           <span className="row-text">
             <span className="row-label">Debug</span>
             {p.debugOn && (
@@ -1631,7 +1824,7 @@ function SettingsSheet(p: {
         </>
       )}
 
-      {IS_ANDROID && (
+      {IS_TOUCH && (
         <>
           <div className="group-title">Support</div>
           <div className="group">
@@ -1669,13 +1862,24 @@ function SettingsSheet(p: {
               </>
             )}
           </div>
-          <div className="group">
-            <button type="button" className="row coffee-row" onClick={() => openUrl(LINKS.coffee)}>
-              <span className="row-text"><span className="row-label">Support This Project</span></span>
-              <span className="arrow-out" />
-            </button>
-          </div>
+          {/* No outside payment link in an App Store build (Guideline 3.1.1). */}
+          {IS_ANDROID && (
+            <div className="group">
+              <button type="button" className="row coffee-row" onClick={() => openUrl(LINKS.coffee)}>
+                <span className="row-text"><span className="row-label">Support This Project</span></span>
+                <span className="arrow-out" />
+              </button>
+            </div>
+          )}
         </>
+      )}
+
+      {p.appleRestore && (
+        <div className="sheet-actions with-restore">
+          <button className="btn" type="button" onClick={p.onRestore}>Restore Purchases</button>
+          <span className="spacer" />
+          <button className="btn btn-accent" type="button" onClick={p.onClose}>Done</button>
+        </div>
       )}
     </>
   );
@@ -1689,7 +1893,7 @@ function HowToSheet({ onClose }: { onClose: () => void }) {
         <h3>Plan your leave</h3>
         <p>Pick the year and country at the top; their public holidays load by themselves. Enter how many paid leave days you have and the day to start from, then {PRESS.toLowerCase()} Plan My Leave. It places each leave day where it joins the most weekends and holidays into days off, spread across the year.</p>
         <h3>Change any day</h3>
-        <p>{IS_ANDROID ? "Tap" : "Click"} a day to choose what it is: a working day, a leave day, a half-day leave, a public holiday or a custom holiday (a day off that is not a public holiday, such as a company day off).{IS_ANDROID ? "" : " Right-clicking a leave day switches it between a full and a half day."}</p>
+        <p>{IS_TOUCH ? "Tap" : "Click"} a day to choose what it is: a working day, a leave day, a half-day leave, a public holiday or a custom holiday (a day off that is not a public holiday, such as a company day off).{IS_TOUCH ? "" : " Right-clicking a leave day switches it between a full and a half day."}</p>
         <h3>Plan options</h3>
         <p>Options sets limits on each stretch: how many days off in a row, and how many leave days in a row.</p>
         <h3>Keep and share the plan</h3>

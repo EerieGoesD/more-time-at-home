@@ -2102,8 +2102,10 @@ dependencies = [
 name = "more-time-at-home"
 version = "1.0.13"
 dependencies = [
+ "block2",
  "jni",
  "libc",
+ "objc2",
  "serde",
  "serde_json",
  "sha2 0.10.9",

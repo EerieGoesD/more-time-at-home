@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "More Time at Home",
+        "dragDropEnabled": false,
+        "backgroundColor": "#111113"
+      }
+    ]
+  }
+}

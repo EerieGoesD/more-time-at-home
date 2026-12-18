@@ -3,7 +3,7 @@
 //! Copied from Clock Yard (src-tauri/src/usage.rs).
 
 /// macOS: proc_pid_rusage on our own pid, works inside the App Sandbox.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub fn read_usage() -> (String, String) {
     use std::sync::Mutex;
     use std::time::Instant;
@@ -54,7 +54,7 @@ pub fn read_usage() -> (String, String) {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn total_memory() -> Option<u64> {
     let mut total: u64 = 0;
     let mut len = std::mem::size_of::<u64>();
@@ -211,7 +211,7 @@ pub fn read_usage() -> (String, String) {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios", target_os = "android")))]
 pub fn read_usage() -> (String, String) {
     ("n/a".to_string(), "n/a".to_string())
 }

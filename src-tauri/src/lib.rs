@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod apple_store;
 mod licensing;
 mod log;
 mod usage;
@@ -64,7 +66,8 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Opens a file the user just exported (the .ics) in its own app.
+/// Opens a file the user just exported (the .ics) in its own app. The page
+/// does not ask on an iPhone or iPad, where the save box is the whole job.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn open_file(app: AppHandle, path: String) -> Result<(), String> {
@@ -152,8 +155,43 @@ async fn read_picked(app: AppHandle, path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// iPhone and iPad: the save box copies a file the app already has to wherever
+/// the user points it, so the writing comes first. This puts the plan or the
+/// calendar file in the app's own Documents folder under the name the box
+/// will offer (app-related/apple/ios/saving_files.txt). Nothing is written
+/// once the free trial has run out.
+#[tauri::command]
+async fn stage_export(app: AppHandle, name: String, text: String) -> Result<(), String> {
+    if !licensing::has_access(&app).await {
+        return Err(licensing::TRIAL_ENDED.to_string());
+    }
+    // A name from the page is only ever a plain file name.
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
+        return Err("That file name cannot be used.".to_string());
+    }
+    let dir = app
+        .path()
+        .document_dir()
+        .map_err(|_| "There is nowhere to put the file.".to_string())?;
+    std::fs::create_dir_all(&dir).ok();
+    std::fs::write(dir.join(name), text).map_err(|e| e.to_string())
+}
+
+/// iPhone and iPad: the staged copy is taken away once the save box closes,
+/// whether a place was picked or not.
+#[tauri::command]
+fn unstage_export(app: AppHandle, name: String) {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
+        return;
+    }
+    if let Ok(dir) = app.path().document_dir() {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+}
+
 /// Android: the web view has no print box of its own, so MainActivity opens
-/// the phone's (print, or Save as PDF) on this page.
+/// the phone's (print, or Save as PDF) on this page. The Mac asks its web view
+/// to print; the iPhone and iPad hand the page to the system's print screen.
 #[tauri::command]
 fn print_page(webview: tauri::Webview) -> Result<(), String> {
     #[cfg(target_os = "android")]
@@ -172,15 +210,56 @@ fn print_page(webview: tauri::Webview) -> Result<(), String> {
             })
             .map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "macos")]
+    {
+        webview.print().map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "ios")]
+    {
+        webview
+            .with_webview(|platform| unsafe {
+                use objc2::{class, msg_send, runtime::AnyObject};
+                let web_view = platform.inner() as *mut AnyObject;
+                let formatter: *mut AnyObject = msg_send![web_view, viewPrintFormatter];
+                let controller: *mut AnyObject =
+                    msg_send![class!(UIPrintInteractionController), sharedPrintController];
+                if formatter.is_null() || controller.is_null() {
+                    return;
+                }
+                let _: () = msg_send![controller, setPrintFormatter: formatter];
+                let done: Option<&block2::DynBlock<dyn Fn(*mut AnyObject, objc2::runtime::Bool, *mut AnyObject)>> = None;
+                let _: objc2::runtime::Bool = msg_send![controller, presentAnimated: true, completionHandler: done];
+            })
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "android", target_os = "macos", target_os = "ios")))]
     {
         let _ = &webview;
         Err("Printing here is done by the page.".to_string())
     }
 }
 
+/// iPhone and iPad: window.set_theme() does nothing there, so the clock and
+/// battery would follow the phone's theme over the app's own top bar. The
+/// window is told the app's style itself (UIUserInterfaceStyle 1 light, 2 dark).
+#[cfg(target_os = "ios")]
+#[tauri::command]
+fn set_window_theme(webview: tauri::Webview, theme: String) -> Result<(), String> {
+    let style: isize = if theme == "light" { 1 } else { 2 };
+    webview
+        .with_webview(move |platform| unsafe {
+            use objc2::{msg_send, runtime::AnyObject};
+            let web_view = platform.inner() as *mut AnyObject;
+            let window: *mut AnyObject = msg_send![web_view, window];
+            if !window.is_null() {
+                let _: () = msg_send![window, setOverrideUserInterfaceStyle: style];
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
 /// Keeps the native title bar in the app's theme, not the system's.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 fn set_window_theme(window: tauri::Window, theme: String) -> Result<(), String> {
     let t = if theme == "light" {
@@ -273,6 +352,11 @@ pub fn run() {
     {
         builder = builder.plugin(tauri_plugin_iap::init());
     }
+    // The App Store's purchase (Mac, iPhone and iPad).
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        builder = builder.plugin(tauri_plugin_iap::init());
+    }
     // The AppGallery build: HUAWEI IAP in place of Google Play's.
     #[cfg(all(target_os = "android", huawei))]
     {
@@ -285,6 +369,26 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            // On an iPhone or iPad the page's scroll area is inset by the clock
+            // and the bar at the bottom, so the page lays out in the middle of
+            // the screen and the system paints the strips above and below in
+            // its own colour. Turning that off lets the page cover the whole
+            // screen; the page keeps clear of both by itself
+            // (app-related/apple/ios/iOS_ui.txt).
+            #[cfg(target_os = "ios")]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.with_webview(|webview| unsafe {
+                    use objc2::{msg_send, runtime::AnyObject};
+                    let web_view = webview.inner() as *mut AnyObject;
+                    let scroll_view: *mut AnyObject = msg_send![web_view, scrollView];
+                    // UIScrollViewContentInsetAdjustmentNever
+                    let _: () = msg_send![scroll_view, setContentInsetAdjustmentBehavior: 2isize];
+                    // The page never scrolls as a whole, only the calendar
+                    // inside it. Left on, a drag pulls the entire screen along
+                    // and slides the header under the clock.
+                    let _: () = msg_send![scroll_view, setBounces: false];
+                });
+            }
             log::set_dir(data_dir(app.handle()));
             log::start_run();
             log::record_crashes();
@@ -321,6 +425,8 @@ pub fn run() {
             open_file,
             write_picked,
             read_picked,
+            stage_export,
+            unstage_export,
             print_page,
             set_window_theme,
             show_debug,

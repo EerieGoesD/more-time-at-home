@@ -1,0 +1,3 @@
+[env]
+# The Mac App Store build needs macOS 13 or later (the in-app purchase code).
+MACOSX_DEPLOYMENT_TARGET = "13.0"

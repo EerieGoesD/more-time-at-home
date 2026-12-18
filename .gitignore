@@ -7,6 +7,8 @@ src-tauri/target/
 # MainActivity, the manifest and the release rules are edited by hand.
 src-tauri/gen/*
 !src-tauri/gen/android/
+# The iPhone and iPad project is kept too (project.yml, Info.plist, icons).
+!src-tauri/gen/apple/
 
 # The Play upload key and its password file never go into git.
 keystore.properties
@@ -21,6 +23,14 @@ src-tauri/gen/android/huawei/src/main/assets/agconnect-services.json
 src-tauri/gen/android/huawei/src/main/AndroidManifest.xml
 src-tauri/gen/android/huawei/iap-public-key.txt
 src-tauri/gen/android/huawei/build/
+
+# Apple signing files (never in git): the Mac App Store profile that
+# scripts/build-mas.sh embeds, and any downloaded profile or key.
+src-tauri/embedded.provisionprofile
+*.provisionprofile
+*.mobileprovision
+*.p8
+*.p12
 
 # Logs
 logs

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Required for the Mac App Store -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+
+    <!-- Lets the app write and read the plan or calendar file the user picks in the
+         save/open box. Without this, saving fails under the sandbox. -->
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+
+    <!-- Without this a sandboxed Tauri window draws nothing, and the App Store
+         cannot be asked about the trial and the purchase. -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+
+    <key>com.apple.application-identifier</key>
+    <string>R8G3Q53T4G.com.eeriegoesd.moretimeathome</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>R8G3Q53T4G</string>
+</dict>
+</plist>
