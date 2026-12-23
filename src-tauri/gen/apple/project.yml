@@ -57,8 +57,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 1.0.13
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: 1.0.14
+        CFBundleVersion: "3"
         # Nothing in the app encrypts on its own (HTTPS goes through the
         # system), so App Store Connect never asks the export question.
         ITSAppUsesNonExemptEncryption: false

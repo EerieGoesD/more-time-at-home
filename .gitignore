@@ -1,6 +1,7 @@
 # Build artifacts
-msix/build/
-msix/*.exe
+msix-dist/
+*.msix
+*.msixbundle
 src-tauri/target/
 
 # Generated schemas are rebuilt from the config. The Android project is kept:
